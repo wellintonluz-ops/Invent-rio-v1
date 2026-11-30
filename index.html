@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261130-161500">
+  <meta name="tbx-versao" content="20261130-170000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4658,18 +4658,30 @@
         ls.filter(l => l.tipo === 'sku').forEach(l => { const k = nSku(l.sku), g = m.get(k) || { sku: k, qtd: 0, peso: 0, n: 0, pesoUnit: num(l.pesoUnit) }; g.qtd += num(l.qtd) || 0; g.peso += num(l.peso) || 0; g.n++; m.set(k, g); });
         return [...m.values()].sort((a, b) => a.sku.localeCompare(b.sku));
       }
+      // Validação: físico (contado) − sistema PROD.CHP = físico de MP; comparado com o sistema MP.CHP → baixa (negativo) ou entrada (positivo)
+      function calcInv(inv, tot) {
+        const prod = num(inv.pesoProd), mp = num(inv.pesoSistema), ok = isFinite(prod) && isFinite(mp);
+        const liq = isFinite(prod) ? r3(tot - prod) : NaN, dif = ok ? r3(liq - mp) : NaN;
+        return { fis: tot, prod, mp, ok, liq, dif };
+      }
+      function htmlResultado(c) {
+        if (!c.ok) return '<div class="text-sm text-slate-500">Informe o sistema PROD.CHP e o sistema MP.CHP para ver a baixa.</div>';
+        const conta = `<div class="text-xs text-slate-600 space-y-0.5 mb-2"><div>Físico − PROD.CHP: ${kg(c.fis)} − ${kg(c.prod)} = <b>${kg(c.liq)}</b></div><div>${kg(c.liq)} − MP.CHP ${kg(c.mp)} = <b>${kg(c.dif)}</b></div></div>`;
+        return conta + (Math.abs(c.dif) < 0.0005 ? '<div class="text-2xl font-black text-emerald-700"><i class="fa-solid fa-circle-check mr-1"></i>Bate com o MP.CHP</div>'
+          : c.dif < 0 ? `<div class="text-xs font-bold text-rose-700 uppercase">Baixa no MP.CHP</div><div class="text-3xl font-black text-rose-700">${kg(-c.dif)}</div>`
+          : `<div class="text-xs font-bold text-sky-700 uppercase">Adicionar no MP.CHP</div><div class="text-3xl font-black text-sky-700">${kg(c.dif)}</div>`);
+      }
+      const corResultado = c => !c.ok ? 'border-slate-200' : Math.abs(c.dif) < 0.0005 ? 'border-emerald-300 bg-emerald-50' : c.dif < 0 ? 'border-rose-300 bg-rose-50' : 'border-sky-300 bg-sky-50';
       function htmlResumo(inv, ls, edita) {
-        const tot = total(ls), sis = num(inv.pesoSistema), tem = isFinite(sis), dif = tem ? r3(tot - sis) : 0;
+        const tot = total(ls), c = calcInv(inv, tot);
         const g = agrupar(ls), pal = ls.filter(l => l.tipo === 'palete'), totSku = r3(g.reduce((s, x) => s + x.peso, 0)), totPal = total(pal);
-        const difBox = !tem ? '<div class="text-sm text-slate-500">Informe o peso do sistema para ver a diferença.</div>'
-          : Math.abs(dif) < 0.0005 ? '<div class="text-2xl font-black text-emerald-700"><i class="fa-solid fa-circle-check mr-1"></i>Bate com o sistema</div>'
-          : dif < 0 ? `<div class="text-xs font-bold text-rose-700 uppercase">Precisa baixar do sistema</div><div class="text-3xl font-black text-rose-700">${kg(-dif)}</div><div class="text-xs text-slate-500">contado é menor que o sistema</div>`
-          : `<div class="text-xs font-bold text-sky-700 uppercase">Precisa adicionar no sistema</div><div class="text-3xl font-black text-sky-700">${kg(dif)}</div><div class="text-xs text-slate-500">contado é maior que o sistema</div>`;
-        return `<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div class="bg-tbx-navy text-white rounded-xl p-5"><div class="text-xs font-bold uppercase opacity-80">Peso total contado</div><div class="text-4xl font-black mt-1">${kg(tot)}</div><div class="text-xs opacity-80 mt-1">SKUs ${kg(totSku)} · paletes ${kg(totPal)}</div></div>
-            <div class="bg-white rounded-xl border-2 border-slate-300 p-5"><div class="text-xs font-bold uppercase text-slate-500">Peso no sistema (kg)</div>
-              ${edita ? `<input id="ichp-sis" type="number" step="any" min="0" inputmode="decimal" value="${tem ? sis : ''}" oninput="ichpSistema(this.value)" placeholder="Digite o peso do sistema" class="mt-1 w-full text-3xl font-black border-b-2 border-slate-300 focus:border-tbx-navy outline-none py-1">` : `<div class="text-4xl font-black mt-1 text-slate-800">${tem ? kg(sis) : '—'}</div>`}</div>
-            <div id="ichp-dif" class="bg-white rounded-xl border-2 ${!tem ? 'border-slate-200' : Math.abs(dif) < 0.0005 ? 'border-emerald-300 bg-emerald-50' : dif < 0 ? 'border-rose-300 bg-rose-50' : 'border-sky-300 bg-sky-50'} p-5">${difBox}</div>
+        const campo = (id, rot, v, fn) => `<div class="bg-white rounded-xl border-2 border-slate-300 p-5"><div class="text-xs font-bold uppercase text-slate-500">${rot} (kg)</div>
+              ${edita ? `<input id="${id}" type="number" step="any" min="0" inputmode="decimal" value="${isFinite(v) ? v : ''}" oninput="${fn}(this.value)" placeholder="Digite o peso" class="mt-1 w-full text-3xl font-black border-b-2 border-slate-300 focus:border-tbx-navy outline-none py-1">` : `<div class="text-4xl font-black mt-1 text-slate-800">${isFinite(v) ? kg(v) : '—'}</div>`}</div>`;
+        return `<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div class="bg-tbx-navy text-white rounded-xl p-5"><div class="text-xs font-bold uppercase opacity-80">Físico (contado)</div><div class="text-4xl font-black mt-1">${kg(tot)}</div><div class="text-xs opacity-80 mt-1">SKUs ${kg(totSku)} · paletes ${kg(totPal)}</div></div>
+            ${campo('ichp-prod', 'Sistema PROD.CHP', c.prod, 'ichpProd')}
+            ${campo('ichp-sis', 'Sistema MP.CHP', c.mp, 'ichpSistema')}
+            <div id="ichp-dif" class="bg-white rounded-xl border-2 ${corResultado(c)} p-5">${htmlResultado(c)}</div>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-700 text-sm">Total por SKU (${g.length})</div>
@@ -4687,26 +4699,29 @@
             <button onclick="ichpFinalizar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700"><i class="fa-solid fa-flag-checkered mr-1"></i>Finalizar inventário</button></div>
           ${htmlResumo(a, ls, true)}`;
       }
-      let tSis = null;
-      window.ichpSistema = function (v) {
+      const tLog = {};
+      function ichpCampo(campo, rot, v) {
         const a = aberto(); if (!a) return;
         const l = invs(), x = l.find(i => i.id === a.id); if (!x) return;
-        const n = num(v); x.pesoSistema = isFinite(n) ? n : null; gravar(KINV, l);
-        clearTimeout(tSis); tSis = setTimeout(() => log('Informou peso do sistema', x.pesoSistema == null ? '(apagou)' : kg(x.pesoSistema)), 1500);
+        const n = num(v); x[campo] = isFinite(n) ? n : null; gravar(KINV, l);
+        clearTimeout(tLog[campo]); tLog[campo] = setTimeout(() => log('Informou ' + rot, x[campo] == null ? '(apagou)' : kg(x[campo])), 1500);
         // atualiza só os quadros de cima, sem perder o foco do campo
         const ls = linhas(a.id), tmp = document.createElement('div'); tmp.innerHTML = htmlResumo(x, ls, true);
         const novo = tmp.querySelector('#ichp-dif'), atual = $('ichp-dif'); if (novo && atual) atual.replaceWith(novo);
-      };
+      }
+      window.ichpSistema = v => ichpCampo('pesoSistema', 'sistema MP.CHP', v);
+      window.ichpProd = v => ichpCampo('pesoProd', 'sistema PROD.CHP', v);
       window.ichpFinalizar = function () {
         const a = aberto(); if (!a) return;
-        const ls = linhas(a.id), tot = total(ls), sis = num(a.pesoSistema);
+        const ls = linhas(a.id), tot = total(ls), c = calcInv(a, tot);
         if (!ls.length) { alert('Nada foi contado ainda.'); return; }
-        if (!isFinite(sis) && !confirm('O peso do sistema não foi informado. Finalizar assim mesmo?')) return;
-        if (!confirm(`Finalizar o inventário CHP?\n\nPeso contado: ${kg(tot)}${isFinite(sis) ? `\nPeso no sistema: ${kg(sis)}\nDiferença: ${kg(r3(tot - sis))}` : ''}\n\nDepois de finalizado não dá para mudar a contagem.`)) return;
+        if (!c.ok && !confirm('O sistema PROD.CHP e/ou o sistema MP.CHP não foi informado. Finalizar assim mesmo?')) return;
+        const res = !c.ok ? '' : Math.abs(c.dif) < 0.0005 ? 'Bate com o MP.CHP' : c.dif < 0 ? `BAIXA no MP.CHP: ${kg(-c.dif)}` : `ADICIONAR no MP.CHP: ${kg(c.dif)}`;
+        if (!confirm(`Finalizar o inventário CHP?\n\nFísico (contado): ${kg(tot)}${c.ok ? `\nSistema PROD.CHP: ${kg(c.prod)}\nFísico − PROD.CHP: ${kg(c.liq)}\nSistema MP.CHP: ${kg(c.mp)}\n\n${res}` : ''}\n\nDepois de finalizado não dá para mudar a contagem.`)) return;
         const l = invs(), x = l.find(i => i.id === a.id);
         Object.assign(x, { status: 'finalizado', fimEm: new Date().toISOString(), fimPor: quem(), pesoContado: tot, registros: ls.length });
         gravar(KINV, l);
-        log('Finalizou inventário', `Contado ${kg(tot)}` + (isFinite(sis) ? ` · sistema ${kg(sis)} · diferença ${kg(r3(tot - sis))}` : ' · sem peso do sistema') + ` · ${ls.length} registro(s)`);
+        log('Finalizou inventário', `Físico ${kg(tot)}` + (c.ok ? ` · PROD.CHP ${kg(c.prod)} · físico − PROD ${kg(c.liq)} · MP.CHP ${kg(c.mp)} · ${res}` : ' · sem os pesos do sistema') + ` · ${ls.length} registro(s)`);
         msg = 'Inventário CHP finalizado.'; irTela('ver', x.id);
       };
 
@@ -4714,13 +4729,13 @@
       function htmlFeitos() {
         const l = invs().filter(i => i.status === 'finalizado').sort((a, b) => (b.fimEm || '').localeCompare(a.fimEm || ''));
         return `<div class="flex flex-wrap items-center gap-2">${voltarBtn("ichpIr('menu')", 'Voltar')}<h3 class="font-extrabold text-slate-800 ml-1">Inventários feitos</h3></div>
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500 bg-slate-50"><th class="p-2.5">Finalizado</th><th class="p-2.5">Quem</th><th class="p-2.5 text-right">Contado</th><th class="p-2.5 text-right">Sistema</th><th class="p-2.5 text-right">Diferença</th><th class="p-2.5"></th></tr></thead>
-          <tbody class="divide-y divide-slate-100">${l.length ? l.map(i => { const tot = isFinite(num(i.pesoContado)) ? num(i.pesoContado) : total(linhas(i.id)), sis = num(i.pesoSistema), dif = isFinite(sis) ? r3(tot - sis) : null;
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500 bg-slate-50"><th class="p-2.5">Finalizado</th><th class="p-2.5">Quem</th><th class="p-2.5 text-right">Físico</th><th class="p-2.5 text-right">PROD.CHP</th><th class="p-2.5 text-right">Físico − PROD</th><th class="p-2.5 text-right">MP.CHP</th><th class="p-2.5 text-right">Resultado</th><th class="p-2.5"></th></tr></thead>
+          <tbody class="divide-y divide-slate-100">${l.length ? l.map(i => { const tot = isFinite(num(i.pesoContado)) ? num(i.pesoContado) : total(linhas(i.id)), c = calcInv(i, tot), dif = c.ok ? c.dif : null;
             return `<tr class="hover:bg-slate-50 cursor-pointer" onclick="ichpIr('ver', '${i.id}')"><td class="p-2.5">${esc(dataHora(i.fimEm))}<div class="text-[11px] text-slate-400">início ${esc(dataHora(i.inicio))}</div></td><td class="p-2.5">${esc(i.fimPor || i.por || '—')}</td>
-              <td class="p-2.5 text-right font-bold">${kg(tot)}</td><td class="p-2.5 text-right">${isFinite(sis) ? kg(sis) : '—'}</td>
-              <td class="p-2.5 text-right font-bold ${dif == null ? 'text-slate-400' : Math.abs(dif) < 0.0005 ? 'text-emerald-700' : dif < 0 ? 'text-rose-700' : 'text-sky-700'}">${dif == null ? '—' : Math.abs(dif) < 0.0005 ? 'bate' : (dif < 0 ? 'baixar ' + kg(-dif) : 'adicionar ' + kg(dif))}</td>
+              <td class="p-2.5 text-right font-bold">${kg(tot)}</td><td class="p-2.5 text-right">${isFinite(c.prod) ? kg(c.prod) : '—'}</td><td class="p-2.5 text-right">${isFinite(c.liq) ? kg(c.liq) : '—'}</td><td class="p-2.5 text-right">${isFinite(c.mp) ? kg(c.mp) : '—'}</td>
+              <td class="p-2.5 text-right font-bold ${dif == null ? 'text-slate-400' : Math.abs(dif) < 0.0005 ? 'text-emerald-700' : dif < 0 ? 'text-rose-700' : 'text-sky-700'}">${dif == null ? '—' : Math.abs(dif) < 0.0005 ? 'bate' : (dif < 0 ? 'baixa ' + kg(-dif) : 'adicionar ' + kg(dif))}</td>
               <td class="p-2.5 text-right text-indigo-600 text-xs font-bold">Ver <i class="fa-solid fa-chevron-right"></i></td></tr>`; }).join('')
-            : '<tr><td colspan="6" class="p-6 text-center text-slate-400">Nenhum inventário finalizado.</td></tr>'}</tbody></table></div>`;
+            : '<tr><td colspan="8" class="p-6 text-center text-slate-400">Nenhum inventário finalizado.</td></tr>'}</tbody></table></div>`;
       }
       function htmlVer() {
         const i = invs().find(x => x.id === T.ver); if (!i) { T.tela = 'feitos'; return htmlFeitos(); }
