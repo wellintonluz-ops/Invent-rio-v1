@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261130-103000">
+  <meta name="tbx-versao" content="20261130-110000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -409,6 +409,11 @@
         <button onclick="switchTab('mpchp')" id="nav-mpchp" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
           <i class="fa-solid fa-layer-group w-5 h-5 mr-3 flex items-center justify-center text-slate-400"></i>
           <span class="sidebar-label">MP.CHP</span>
+        </button>
+
+        <button onclick="switchTab('inv-chp')" id="nav-inv-chp" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
+          <i class="fa-solid fa-weight-scale w-5 h-5 mr-3 flex items-center justify-center text-slate-400"></i>
+          <span class="sidebar-label">Inventário CHP</span>
         </button>
 
         <button onclick="switchTab('adm-at')" id="nav-adm-at" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
@@ -1748,6 +1753,7 @@
 
       <!-- MP.CHP: controle de chapas (iframe) -->
       <section id="sec-mpchp" class="hidden"><div id="mpchp-box"></div></section>
+      <section id="sec-inv-chp" class="hidden"></section>
 
       <!-- USUÁRIOS: logins e senhas (só o ADM vê) -->
       <section id="sec-usuarios" class="hidden">
@@ -2111,7 +2117,7 @@
       const SDK = 'https://www.gstatic.com/firebasejs/12.16.0/';
       const DOMINIO = '@grupotbx.com.br', COL_META = 'inventario', COL_PARTES = 'inventario_partes', CHUNK = 200000;
       // Fica só neste navegador (preferências, trava do inventário em andamento e a pessoa que está operando o MP.CHP).
-      const EXCLUIR = new Set(['tbx_inv_andamento', 'tbx_chp_resp', 'tbx_chp_sessao', 'tbx_menu_recolhido', 'tbx_lt_desligado', 'tbx_nuvem_estado']);
+      const EXCLUIR = new Set(['tbx_inv_andamento', 'tbx_chp_resp', 'tbx_chp_sessao', 'tbx_menu_recolhido', 'tbx_lt_desligado', 'tbx_nuvem_estado', 'tbx_invchp_tela']);
       // Chaves fora do padrão tbx_ que também precisam ir para a nuvem: dados do módulo Treinamento (treinamentos, colaboradores, RNCs, avaliações, fluxogramas).
       const EXTRAS = new Set(['INV_CHAPA_DB_V3_CLEAN']);
       const sincronizavel = k => typeof k === 'string' && (k.startsWith('tbx_') || EXTRAS.has(k)) && !EXCLUIR.has(k);
@@ -2618,7 +2624,7 @@
     (function () {
       const ADM_LOGIN = 'murilo.h', ADM_NOME = 'Murilo Henrique Santos Barboza', SENHA_PADRAO = '123qwe', KEY = 'tbx_usuarios', SESS = 'tbx_usuario_sessao';
       // Telas controláveis (id = o de switchTab). Inventário ('depositos') é de todos; Usuários é só de ADM.
-      const TELAS = [['controle-inventario', 'Visualização'], ['controle-novo', 'Controle'], ['segregados', 'Segregados'], ['mpchp', 'MP.CHP'], ['adm-at', 'ADM.AT'], ['avaria-ind', 'Indicador de Avaria'], ['plataforma', 'Plataforma'], ['opcoes', 'Cadastro'], ['inventarios-feitos', 'Inventários feitos (dentro da Visualização)']];
+      const TELAS = [['controle-inventario', 'Visualização'], ['controle-novo', 'Controle'], ['segregados', 'Segregados'], ['mpchp', 'MP.CHP'], ['inv-chp', 'Inventário CHP'], ['adm-at', 'ADM.AT'], ['avaria-ind', 'Indicador de Avaria'], ['plataforma', 'Plataforma'], ['opcoes', 'Cadastro'], ['inventarios-feitos', 'Inventários feitos (dentro da Visualização)']];
       const nz = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '').toLowerCase();
       const loginDe = nome => { const p = String(nome || '').trim().split(/\s+/).filter(Boolean); if (!p.length) return ''; const a = nz(p[0]), b = p[1] ? nz(p[1]).charAt(0) : ''; return b ? a + '.' + b : a; };
       const colabs = () => { try { return JSON.parse(localStorage.getItem('tbx_colaboradores')) || []; } catch (e) { return []; } };
@@ -3847,7 +3853,7 @@
       if (invTrava() && !invRestaurando) { invAviso(); return; }
       if (tabId === 'inventarios-feitos') { window.visAba = 'feitos'; tabId = 'controle-inventario'; }
       if (window.usrPode && !usrPode(tabId)) return;
-      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp'];
+      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp'];
       const titles = {
         'depositos': 'Inventário',
         'controle-inventario': 'Visualização de Inventário',
@@ -3862,7 +3868,8 @@
         'plataforma': 'Plataforma',
         'usuarios': 'Usuários',
         'inventarios-feitos': 'Inventários feitos',
-        'checklist-pp': 'Checklist porta-palete'
+        'checklist-pp': 'Checklist porta-palete',
+        'inv-chp': 'Inventário CHP'
       };
 
       tabs.forEach(t => {
@@ -3891,6 +3898,8 @@
       if (tabId === 'plataforma') platAbrir();
       if (tabId === 'usuarios') usrRender();
       if (tabId === 'checklist-pp' && window.ppckAbrir) ppckAbrir();
+      if (tabId === 'inv-chp' && window.ichpAbrir) ichpAbrir();
+      try { invAplicarTrava(); } catch (e) {}   // calculadora aparece também no Inventário CHP
     }
 
     // CHECKLIST PORTA-PALETE: qualquer usuário registra irregularidades (posição + foto de antes + foto de depois + motivo), com login, data/hora e turno.
@@ -4259,6 +4268,342 @@
       try { if (window.TBXArmazem && TBXArmazem.observar) TBXArmazem.observar(k => { if (k === KEY || String(k).startsWith('tbx_ppck_f_')) { clearTimeout(window.__ppckT); window.__ppckT = setTimeout(() => window.ppckRender(), 400); } }); } catch (e) {}
     })();
 
+    // INVENTÁRIO CHP (só quem tem a tela liberada): cadastro SKU + peso unitário; contagem por SKU (quantidade → peso) ou PALETE (peso direto);
+    // contagem final soma por SKU e compara o peso total com o peso do sistema. Tudo é gravado a cada passo (fica no aparelho e na nuvem): desligar não perde nada.
+    // Dados: tbx_invchp_cad = [{ id, sku, peso, criadoEm, por, atualizadoEm }]
+    //        tbx_invchp     = [{ id, inicio, por, status: 'aberto'|'finalizado', pesoSistema, fimEm, fimPor }]
+    //        tbx_invchp_l_<id do inventário> = [{ id, tipo: 'sku'|'palete', sku, nome, qtd, pesoUnit, peso, em, por }]
+    (function () {
+      const KCAD = 'tbx_invchp_cad', KINV = 'tbx_invchp', KL = id => 'tbx_invchp_l_' + id, KTELA = 'tbx_invchp_tela', MOD = 'Inventário CHP';
+      const $ = id => document.getElementById(id);
+      const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const ler = (k, pad) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? pad : v; } catch (e) { return pad; } };
+      const arr = k => { const l = ler(k, []); return Array.isArray(l) ? l : []; };
+      const gravar = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+      const novoId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const sessao = () => { try { return (window.usrSessao && usrSessao()) || null; } catch (e) { return null; } };
+      const quem = () => { const s = sessao(); return (s && (s.nome || s.login)) || ''; };
+      const podeApagar = () => { try { return !!(window.tbxPodeApagar && tbxPodeApagar()); } catch (e) { return false; } };
+      const log = (a, d) => { try { if (window.tbxLog) tbxLog(MOD, a, d); } catch (e) {} };
+      const nSku = t => String(t || '').trim().toUpperCase();
+      const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : NaN; };
+      const r3 = n => Math.round(n * 1000) / 1000;
+      const kg = n => (isFinite(n) ? r3(n) : 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + ' kg';
+      const qtdTxt = n => (isFinite(n) ? n : 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+      const dataHora = iso => { const d = new Date(iso); return isNaN(d) ? '—' : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+      const ehPalete = t => /^PALL?ETE?S?$/.test(nSku(t).normalize('NFD').replace(/[̀-ͯ]/g, ''));
+
+      const cad = () => arr(KCAD);
+      const cadDe = sku => cad().find(c => nSku(c.sku) === nSku(sku));
+      const invs = () => arr(KINV);
+      const aberto = () => invs().filter(i => i.status === 'aberto').sort((a, b) => (b.inicio || '').localeCompare(a.inicio || ''))[0] || null;
+      const linhas = id => arr(KL(id)).slice().sort((a, b) => (a.em || '').localeCompare(b.em || ''));
+      const total = ls => r3(ls.reduce((s, l) => s + (num(l.peso) || 0), 0));
+
+      // tela atual (fica só neste aparelho; volta nela depois de recarregar)
+      let T = ler(KTELA, null) || { tela: 'menu', ver: null };
+      const irTela = (tela, ver) => { T = { tela, ver: ver || null }; try { localStorage.setItem(KTELA, JSON.stringify(T)); } catch (e) {} render(); window.scrollTo(0, 0); };
+      window.ichpIr = irTela;
+      let filtroCad = '', msg = '';
+
+      const card = (fn, ic, tit, sub, cor) => `<button onclick="${fn}" class="text-left bg-white rounded-xl border border-slate-200 shadow-sm p-5 hover:border-${cor}-400 hover:shadow-md transition">
+          <div class="w-11 h-11 rounded-xl bg-${cor}-50 text-${cor}-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid ${ic}"></i></div>
+          <div class="font-extrabold text-slate-800">${tit}</div><div class="text-xs text-slate-500 mt-1">${sub}</div></button>`;
+      const voltarBtn = (fn, txt) => `<button onclick="${fn}" class="px-3 py-2 rounded-lg text-sm font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-arrow-left mr-1"></i>${txt}</button>`;
+      const aviso = () => msg ? `<div class="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 flex items-center justify-between gap-2"><span><i class="fa-solid fa-circle-check mr-1"></i>${esc(msg)}</span><button onclick="ichpMsgOk()" class="text-emerald-700"><i class="fa-solid fa-xmark"></i></button></div>` : '';
+      window.ichpMsgOk = () => { msg = ''; render(); };
+
+      // ---------- menu ----------
+      function htmlMenu() {
+        const a = aberto(), n = a ? linhas(a.id).length : 0;
+        return `<p class="text-sm text-slate-500">Inventário por peso: cadastre o peso unitário de cada SKU e conte por quantidade (o peso é calculado) ou registre paletes direto pelo peso.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            ${card("ichpIr('cad')", 'fa-weight-scale', 'Cadastro', `${cad().length} SKU(s) com peso unitário`, 'sky')}
+            ${card("ichpIr('contagem')", 'fa-clipboard-list', 'Realizar inventário', a ? `<span class="text-amber-700 font-bold">Em andamento desde ${esc(dataHora(a.inicio))} · ${n} registro(s)</span>` : 'Iniciar um inventário novo', 'amber')}
+            ${card("ichpIr('feitos')", 'fa-calendar-check', 'Inventários feitos', `${invs().filter(i => i.status === 'finalizado').length} finalizado(s)`, 'emerald')}
+          </div>`;
+      }
+
+      // ---------- cadastro ----------
+      function htmlCad() {
+        const b = filtroCad.trim().toUpperCase(), l = cad().filter(c => !b || nSku(c.sku).includes(b)).sort((x, y) => nSku(x.sku).localeCompare(nSku(y.sku)));
+        return `<div class="flex flex-wrap items-center gap-2">${voltarBtn("ichpIr('menu')", 'Voltar')}<h3 class="font-extrabold text-slate-800 ml-1">Cadastro (SKU e peso unitário)</h3></div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-end gap-3">
+            <label class="text-xs font-semibold text-slate-600">SKU<input id="ichp-c-sku" type="text" data-sem-corretor autocomplete="off" onkeydown="if (event.key === 'Enter') document.getElementById('ichp-c-peso').focus()" class="block mt-1 w-48 border border-slate-300 rounded-lg p-2.5 text-sm font-mono uppercase"></label>
+            <label class="text-xs font-semibold text-slate-600">Peso unitário (kg)<input id="ichp-c-peso" type="number" step="any" min="0" inputmode="decimal" onkeydown="if (event.key === 'Enter') ichpCadSalvar()" class="block mt-1 w-40 border border-slate-300 rounded-lg p-2.5 text-sm"></label>
+            <button onclick="ichpCadSalvar()" class="px-4 py-2.5 rounded-lg text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700"><i class="fa-solid fa-check mr-1"></i>Salvar</button>
+          </div>
+          ${aviso()}
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-3 border-b border-slate-100 flex flex-wrap items-center gap-2"><input type="text" value="${esc(filtroCad)}" oninput="ichpCadFiltro(this.value)" placeholder="Filtrar SKU" class="border border-slate-300 rounded-lg p-2 text-sm w-56 uppercase"><span class="text-xs text-slate-500">${l.length} de ${cad().length}</span></div>
+            <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500 bg-slate-50"><th class="p-2.5">SKU</th><th class="p-2.5 text-right">Peso unitário</th><th class="p-2.5">Atualizado</th><th class="p-2.5 w-24"></th></tr></thead>
+            <tbody class="divide-y divide-slate-100">${l.length ? l.map(c => `<tr><td class="p-2.5 font-mono font-bold">${esc(c.sku)}</td><td class="p-2.5 text-right">${kg(num(c.peso))}</td><td class="p-2.5 text-xs text-slate-500">${esc(dataHora(c.atualizadoEm || c.criadoEm))}${c.por ? ' · ' + esc(c.por) : ''}</td>
+              <td class="p-2.5 text-right whitespace-nowrap"><button onclick="ichpCadEditar('${c.id}')" title="Alterar peso" class="w-8 h-8 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"><i class="fa-solid fa-pen text-xs"></i></button>${podeApagar() ? `<button onclick="ichpCadApagar('${c.id}')" title="Excluir" class="w-8 h-8 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}</td></tr>`).join('')
+              : '<tr><td colspan="4" class="p-6 text-center text-slate-400">Nenhum SKU cadastrado.</td></tr>'}</tbody></table></div></div>`;
+      }
+      window.ichpCadFiltro = v => { filtroCad = v; render(); const i = document.querySelector('#sec-inv-chp input[placeholder="Filtrar SKU"]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
+      // peso novo de um SKU: atualiza também o que já foi contado no inventário em andamento (se a pessoa quiser)
+      function atualizarAberto(sku, peso) {
+        const a = aberto(); if (!a) return;
+        const ls = arr(KL(a.id)), alvo = ls.filter(l => l.tipo === 'sku' && nSku(l.sku) === nSku(sku) && num(l.pesoUnit) !== peso);
+        if (!alvo.length || !confirm(`O inventário em andamento já tem ${alvo.length} registro(s) de ${sku} com o peso antigo.\n\nRecalcular esses registros com ${kg(peso)}?`)) return;
+        alvo.forEach(l => { l.pesoUnit = peso; l.peso = r3(num(l.qtd) * peso); });
+        gravar(KL(a.id), ls);
+      }
+      window.ichpCadSalvar = function () {
+        const sku = nSku($('ichp-c-sku').value), peso = num($('ichp-c-peso').value);
+        if (!sku) { alert('Informe o SKU.'); $('ichp-c-sku').focus(); return; }
+        if (!(peso > 0)) { alert('Informe o peso unitário (kg), maior que zero.'); $('ichp-c-peso').focus(); return; }
+        const l = cad(), ex = l.find(c => nSku(c.sku) === sku), agora = new Date().toISOString();
+        if (ex) {
+          if (num(ex.peso) === peso) { msg = `${sku} já está cadastrado com ${kg(peso)}.`; render(); return; }
+          if (!confirm(`${sku} já está cadastrado com ${kg(num(ex.peso))}.\n\nTrocar para ${kg(peso)}?`)) return;
+          const antes = num(ex.peso); ex.peso = peso; ex.atualizadoEm = agora; ex.por = quem(); gravar(KCAD, l);
+          log('Alterou peso unitário', `${sku}: ${kg(antes)} → ${kg(peso)}`); atualizarAberto(sku, peso); msg = `${sku} atualizado: ${kg(peso)}.`;
+        } else {
+          l.push({ id: novoId('cc'), sku, peso, criadoEm: agora, por: quem() }); gravar(KCAD, l);
+          log('Cadastrou SKU', `${sku} — ${kg(peso)}`); msg = `${sku} cadastrado: ${kg(peso)}.`;
+        }
+        render(); const i = $('ichp-c-sku'); if (i) i.focus();
+      };
+      window.ichpCadEditar = function (id) {
+        const l = cad(), c = l.find(x => x.id === id); if (!c) return;
+        const v = prompt(`Novo peso unitário de ${c.sku} (kg):`, String(num(c.peso)).replace('.', ',')); if (v == null) return;
+        const peso = num(v); if (!(peso > 0)) { alert('Peso inválido.'); return; }
+        const antes = num(c.peso); if (antes === peso) return;
+        c.peso = peso; c.atualizadoEm = new Date().toISOString(); c.por = quem(); gravar(KCAD, l);
+        log('Alterou peso unitário', `${c.sku}: ${kg(antes)} → ${kg(peso)}`); atualizarAberto(c.sku, peso); msg = `${c.sku} atualizado: ${kg(peso)}.`; render();
+      };
+      window.ichpCadApagar = function (id) {
+        if (!podeApagar()) return;
+        const c = cad().find(x => x.id === id); if (!c || !confirm(`Excluir o cadastro de ${c.sku} (${kg(num(c.peso))})?\n\nNão dá para desfazer.`)) return;
+        gravar(KCAD, cad().filter(x => x.id !== id)); log('Excluiu SKU do cadastro', `${c.sku} — ${kg(num(c.peso))}`); render();
+      };
+
+      // ---------- contagem ----------
+      let E = { txt: '', modo: '' };   // entrada que está sendo digitada (SKU ou PALETE)
+      function htmlContagem() {
+        const a = aberto();
+        if (!a) return `<div class="flex flex-wrap items-center gap-2">${voltarBtn("ichpIr('menu')", 'Voltar')}<h3 class="font-extrabold text-slate-800 ml-1">Realizar inventário</h3></div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-8 text-center space-y-3"><p class="text-slate-600">Nenhum inventário CHP em andamento.</p>
+          ${cad().length ? '<button onclick="ichpIniciar()" class="px-5 py-3 rounded-lg text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700"><i class="fa-solid fa-play mr-1"></i>Iniciar inventário</button>'
+            : '<p class="text-sm text-rose-600 font-semibold">Cadastre os SKUs com o peso unitário antes de inventariar.</p><button onclick="ichpIr(\'cad\')" class="px-4 py-2 rounded-lg text-sm font-bold bg-tbx-navy text-white">Ir para o cadastro</button>'}</div>`;
+        const ls = linhas(a.id);
+        return `<div class="flex flex-wrap items-center gap-2">${voltarBtn("ichpIr('menu')", 'Menu')}<h3 class="font-extrabold text-slate-800 ml-1">Contagem</h3>
+            <span class="text-xs text-slate-500">iniciado em ${esc(dataHora(a.inicio))}${a.por ? ' por ' + esc(a.por) : ''}</span><span class="flex-1"></span>
+            <button onclick="ichpIr('final')" class="px-4 py-2 rounded-lg text-sm font-bold bg-tbx-navy text-white hover:opacity-90">Encerrar contagem <i class="fa-solid fa-arrow-right ml-1"></i></button></div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+            <div class="flex flex-wrap items-end gap-3">
+              <label class="text-xs font-semibold text-slate-600 relative">SKU ou PALETE
+                <input id="ichp-e-sku" type="text" value="${esc(E.txt)}" data-sem-corretor autocomplete="off" oninput="ichpEntrada(this.value)" onkeydown="ichpEntradaTecla(event)" placeholder="Digite o SKU (ou PALETE)" class="block mt-1 w-56 border-2 border-slate-300 rounded-lg p-2.5 text-base font-mono uppercase">
+                <div id="ichp-sug" class="hidden absolute z-20 left-0 mt-1 w-56 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg"></div></label>
+              <div id="ichp-e-resto" class="flex flex-wrap items-end gap-3"></div>
+            </div>
+            <p id="ichp-e-info" class="text-sm"></p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-x-6 gap-y-1 text-sm"><span><b>${ls.length}</b> registro(s)</span><span>Peso contado: <b>${kg(total(ls))}</b></span></div>
+            <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500"><th class="p-2.5 w-10">#</th><th class="p-2.5">SKU / Palete</th><th class="p-2.5 text-right">Qtd</th><th class="p-2.5 text-right">Peso unit.</th><th class="p-2.5 text-right">Peso</th><th class="p-2.5">Quando / quem</th><th class="p-2.5 w-20"></th></tr></thead>
+            <tbody class="divide-y divide-slate-100">${ls.length ? ls.map((l, i) => `<tr><td class="p-2.5 text-slate-400">${i + 1}</td>
+              <td class="p-2.5">${l.tipo === 'palete' ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold mr-1">PALETE</span>${esc(l.nome || '')}` : `<span class="font-mono font-bold">${esc(l.sku)}</span>`}</td>
+              <td class="p-2.5 text-right">${l.tipo === 'palete' ? '—' : qtdTxt(num(l.qtd))}</td><td class="p-2.5 text-right text-slate-500">${l.tipo === 'palete' ? '—' : kg(num(l.pesoUnit))}</td>
+              <td class="p-2.5 text-right font-bold">${kg(num(l.peso))}</td><td class="p-2.5 text-xs text-slate-500">${esc(dataHora(l.em))}${l.por ? ' · ' + esc(l.por) : ''}</td>
+              <td class="p-2.5 text-right whitespace-nowrap"><button onclick="ichpLinhaEditar('${l.id}')" title="Corrigir" class="w-8 h-8 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"><i class="fa-solid fa-pen text-xs"></i></button><button onclick="ichpLinhaApagar('${l.id}')" title="Apagar este registro" class="w-8 h-8 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash text-xs"></i></button></td></tr>`).join('')
+              : '<tr><td colspan="7" class="p-6 text-center text-slate-400">Nada contado ainda. Digite o SKU acima.</td></tr>'}</tbody></table></div></div>
+          <p class="text-[11px] text-slate-400"><i class="fa-solid fa-floppy-disk mr-1"></i>Cada registro é salvo na hora (neste aparelho e na nuvem). Se a página fechar ou o computador desligar, é só voltar aqui.</p>`;
+      }
+      window.ichpIniciar = function () {
+        if (aberto()) { render(); return; }
+        const l = invs(), inv = { id: novoId('ic'), inicio: new Date().toISOString(), por: quem(), status: 'aberto', pesoSistema: null };
+        l.push(inv); gravar(KINV, l); log('Iniciou inventário', dataHora(inv.inicio)); E = { txt: '', modo: '' }; render();
+        setTimeout(() => { const i = $('ichp-e-sku'); if (i) i.focus(); }, 50);
+      };
+      function desenharEntrada() {
+        const box = $('ichp-e-resto'), info = $('ichp-e-info'); if (!box || !info) return;
+        const t = nSku(E.txt), c = t && !ehPalete(t) ? cadDe(t) : null;
+        if (ehPalete(t)) {
+          E.modo = 'palete';
+          box.innerHTML = `<label class="text-xs font-semibold text-slate-600">Nome do palete <span class="font-normal text-slate-400">(opcional)</span><input id="ichp-e-nome" type="text" onkeydown="if (event.key === 'Enter') document.getElementById('ichp-e-peso').focus()" class="block mt-1 w-48 border border-slate-300 rounded-lg p-2.5 text-sm"></label>
+            <label class="text-xs font-semibold text-slate-600">Peso do palete (kg)<input id="ichp-e-peso" type="number" step="any" min="0" inputmode="decimal" onkeydown="if (event.key === 'Enter') ichpRegistrar()" class="block mt-1 w-40 border-2 border-amber-400 rounded-lg p-2.5 text-base"></label>
+            <button onclick="ichpRegistrar()" class="px-5 py-2.5 rounded-lg text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700">OK</button>`;
+          info.innerHTML = '<span class="text-amber-700 font-semibold"><i class="fa-solid fa-pallet mr-1"></i>Palete: registre o peso (sempre peso, nunca quantidade).</span>';
+        } else if (c) {
+          E.modo = 'sku';
+          box.innerHTML = `<label class="text-xs font-semibold text-slate-600">Quantidade<input id="ichp-e-qtd" type="number" step="any" min="0" inputmode="decimal" oninput="ichpQtd()" onkeydown="if (event.key === 'Enter') ichpRegistrar()" class="block mt-1 w-36 border-2 border-emerald-400 rounded-lg p-2.5 text-base"></label>
+            <button onclick="ichpRegistrar()" class="px-5 py-2.5 rounded-lg text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700">OK</button>`;
+          info.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>${esc(c.sku)} · peso unitário ${kg(num(c.peso))}</span> <span id="ichp-e-calc" class="ml-2 text-slate-700"></span>`;
+        } else {
+          E.modo = '';
+          box.innerHTML = '';
+          info.innerHTML = t ? '<span class="text-rose-600 font-semibold"><i class="fa-solid fa-lock mr-1"></i>SKU não cadastrado: cadastre o peso unitário antes de contar.</span>' : '<span class="text-slate-400">Digite o SKU e aperte Enter. Para palete, digite PALETE.</span>';
+        }
+      }
+      function sugestoes() {
+        const box = $('ichp-sug'); if (!box) return;
+        const t = nSku(E.txt), l = t && !cadDe(t) && !ehPalete(t) ? cad().map(c => nSku(c.sku)).filter(s => s.startsWith(t) || s.includes(t)).sort((a, b) => (b.startsWith(t) - a.startsWith(t)) || a.localeCompare(b)).slice(0, 10) : [];
+        if ('PALETE'.startsWith(t) && t && !ehPalete(t)) l.unshift('PALETE');
+        box.innerHTML = l.map(s => `<button type="button" onmousedown="event.preventDefault(); ichpEscolher('${esc(s)}')" class="block w-full text-left px-3 py-2 font-mono text-sm hover:bg-indigo-50">${esc(s)}</button>`).join('');
+        box.classList.toggle('hidden', !l.length);
+      }
+      window.ichpEntrada = function (v) { const i = $('ichp-e-sku'); if (i) i.value = v.toUpperCase(); E.txt = v.toUpperCase(); desenharEntrada(); sugestoes(); };
+      window.ichpEscolher = function (s) { ichpEntrada(s); const b = $('ichp-sug'); if (b) b.classList.add('hidden'); setTimeout(() => { const n = $('ichp-e-qtd') || $('ichp-e-nome'); if (n) n.focus(); }, 30); };
+      window.ichpEntradaTecla = function (ev) {
+        if (ev.key !== 'Enter') return; ev.preventDefault();
+        if (!E.modo) { const b = $('ichp-sug'), p = b && b.querySelector('button'); if (p) { ichpEscolher(p.innerText.trim()); } return; }
+        const n = $('ichp-e-qtd') || $('ichp-e-nome'); if (n) n.focus();
+      };
+      window.ichpQtd = function () {
+        const c = cadDe(E.txt), q = num(($('ichp-e-qtd') || {}).value), out = $('ichp-e-calc'); if (!out || !c) return;
+        out.innerHTML = q > 0 ? `= <b>${kg(q * num(c.peso))}</b>` : '';
+      };
+      window.ichpRegistrar = function () {
+        const a = aberto(); if (!a) return;
+        const t = nSku(E.txt), agora = new Date().toISOString(); let l;
+        if (E.modo === 'palete') {
+          const peso = num(($('ichp-e-peso') || {}).value), nome = String(($('ichp-e-nome') || {}).value || '').trim();
+          if (!(peso > 0)) { alert('Informe o peso do palete (kg).'); const i = $('ichp-e-peso'); if (i) i.focus(); return; }
+          l = { id: novoId('il'), tipo: 'palete', nome, peso: r3(peso), em: agora, por: quem() };
+        } else if (E.modo === 'sku') {
+          const c = cadDe(t), q = num(($('ichp-e-qtd') || {}).value);
+          if (!c) { alert('SKU não cadastrado.'); return; }
+          if (!(q > 0)) { alert('Informe a quantidade.'); const i = $('ichp-e-qtd'); if (i) i.focus(); return; }
+          l = { id: novoId('il'), tipo: 'sku', sku: nSku(c.sku), qtd: q, pesoUnit: num(c.peso), peso: r3(q * num(c.peso)), em: agora, por: quem() };
+        } else { alert('SKU não cadastrado: cadastre o peso unitário antes de contar.'); return; }
+        const ls = arr(KL(a.id)); ls.push(l); gravar(KL(a.id), ls);
+        log('Registrou contagem', l.tipo === 'palete' ? `Palete${l.nome ? ' ' + l.nome : ''}: ${kg(l.peso)}` : `${l.sku}: ${qtdTxt(l.qtd)} un = ${kg(l.peso)}`);
+        E = { txt: '', modo: '' }; render(); setTimeout(() => { const i = $('ichp-e-sku'); if (i) i.focus(); }, 30);
+      };
+      window.ichpLinhaEditar = function (id) {
+        const a = aberto(); if (!a) return;
+        const ls = arr(KL(a.id)), l = ls.find(x => x.id === id); if (!l) return;
+        if (l.tipo === 'palete') {
+          const v = prompt(`Peso do palete${l.nome ? ' ' + l.nome : ''} (kg):`, String(l.peso).replace('.', ',')); if (v == null) return;
+          const p = num(v); if (!(p > 0)) { alert('Peso inválido.'); return; }
+          const n = prompt('Nome do palete (opcional):', l.nome || ''); const antes = kg(l.peso);
+          l.peso = r3(p); if (n != null) l.nome = n.trim(); log('Corrigiu contagem', `Palete${l.nome ? ' ' + l.nome : ''}: ${antes} → ${kg(l.peso)}`);
+        } else {
+          const v = prompt(`Quantidade de ${l.sku}:`, String(l.qtd).replace('.', ',')); if (v == null) return;
+          const q = num(v); if (!(q > 0)) { alert('Quantidade inválida.'); return; }
+          const antes = l.qtd; l.qtd = q; l.peso = r3(q * num(l.pesoUnit)); log('Corrigiu contagem', `${l.sku}: ${qtdTxt(antes)} → ${qtdTxt(q)} un`);
+        }
+        l.editadoEm = new Date().toISOString(); l.editadoPor = quem(); gravar(KL(a.id), ls); render();
+      };
+      window.ichpLinhaApagar = function (id) {
+        const a = aberto(); if (!a) return;
+        const l = arr(KL(a.id)).find(x => x.id === id); if (!l) return;
+        const d = l.tipo === 'palete' ? `Palete${l.nome ? ' ' + l.nome : ''} (${kg(l.peso)})` : `${l.sku}: ${qtdTxt(l.qtd)} un (${kg(l.peso)})`;
+        if (!confirm(`Apagar este registro?\n\n${d}`)) return;
+        gravar(KL(a.id), arr(KL(a.id)).filter(x => x.id !== id)); log('Apagou registro da contagem', d); render();
+      };
+
+      // ---------- contagem final ----------
+      function agrupar(ls) {
+        const m = new Map();
+        ls.filter(l => l.tipo === 'sku').forEach(l => { const k = nSku(l.sku), g = m.get(k) || { sku: k, qtd: 0, peso: 0, n: 0, pesoUnit: num(l.pesoUnit) }; g.qtd += num(l.qtd) || 0; g.peso += num(l.peso) || 0; g.n++; m.set(k, g); });
+        return [...m.values()].sort((a, b) => a.sku.localeCompare(b.sku));
+      }
+      function htmlResumo(inv, ls, edita) {
+        const tot = total(ls), sis = num(inv.pesoSistema), tem = isFinite(sis), dif = tem ? r3(tot - sis) : 0;
+        const g = agrupar(ls), pal = ls.filter(l => l.tipo === 'palete'), totSku = r3(g.reduce((s, x) => s + x.peso, 0)), totPal = total(pal);
+        const difBox = !tem ? '<div class="text-sm text-slate-500">Informe o peso do sistema para ver a diferença.</div>'
+          : Math.abs(dif) < 0.0005 ? '<div class="text-2xl font-black text-emerald-700"><i class="fa-solid fa-circle-check mr-1"></i>Bate com o sistema</div>'
+          : dif < 0 ? `<div class="text-xs font-bold text-rose-700 uppercase">Precisa baixar do sistema</div><div class="text-3xl font-black text-rose-700">${kg(-dif)}</div><div class="text-xs text-slate-500">contado é menor que o sistema</div>`
+          : `<div class="text-xs font-bold text-sky-700 uppercase">Precisa adicionar no sistema</div><div class="text-3xl font-black text-sky-700">${kg(dif)}</div><div class="text-xs text-slate-500">contado é maior que o sistema</div>`;
+        return `<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="bg-tbx-navy text-white rounded-xl p-5"><div class="text-xs font-bold uppercase opacity-80">Peso total contado</div><div class="text-4xl font-black mt-1">${kg(tot)}</div><div class="text-xs opacity-80 mt-1">SKUs ${kg(totSku)} · paletes ${kg(totPal)}</div></div>
+            <div class="bg-white rounded-xl border-2 border-slate-300 p-5"><div class="text-xs font-bold uppercase text-slate-500">Peso no sistema (kg)</div>
+              ${edita ? `<input id="ichp-sis" type="number" step="any" min="0" inputmode="decimal" value="${tem ? sis : ''}" oninput="ichpSistema(this.value)" placeholder="Digite o peso do sistema" class="mt-1 w-full text-3xl font-black border-b-2 border-slate-300 focus:border-tbx-navy outline-none py-1">` : `<div class="text-4xl font-black mt-1 text-slate-800">${tem ? kg(sis) : '—'}</div>`}</div>
+            <div id="ichp-dif" class="bg-white rounded-xl border-2 ${!tem ? 'border-slate-200' : Math.abs(dif) < 0.0005 ? 'border-emerald-300 bg-emerald-50' : dif < 0 ? 'border-rose-300 bg-rose-50' : 'border-sky-300 bg-sky-50'} p-5">${difBox}</div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-700 text-sm">Total por SKU (${g.length})</div>
+            <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500"><th class="p-2.5">SKU</th><th class="p-2.5 text-right">Qtd total</th><th class="p-2.5 text-right">Peso unit.</th><th class="p-2.5 text-right">Peso total</th><th class="p-2.5 text-right">Registros</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">${g.length ? g.map(x => `<tr><td class="p-2.5 font-mono font-bold">${esc(x.sku)}</td><td class="p-2.5 text-right font-bold">${qtdTxt(r3(x.qtd))} un</td><td class="p-2.5 text-right text-slate-500">${kg(x.pesoUnit)}</td><td class="p-2.5 text-right font-bold">${kg(x.peso)}</td><td class="p-2.5 text-right text-slate-500">${x.n}</td></tr>`).join('') : '<tr><td colspan="5" class="p-4 text-center text-slate-400">Nenhum SKU contado.</td></tr>'}</tbody>
+            ${g.length ? `<tfoot><tr class="bg-slate-50 font-bold"><td class="p-2.5">Total SKUs</td><td></td><td></td><td class="p-2.5 text-right">${kg(totSku)}</td><td></td></tr></tfoot>` : ''}</table></div></div>
+          ${pal.length ? `<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"><div class="px-4 py-2.5 bg-amber-50 border-b border-amber-200 font-bold text-amber-800 text-sm">Paletes (${pal.length})</div>
+            <table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${pal.map((l, i) => `<tr><td class="p-2.5">${esc(l.nome || 'Palete ' + (i + 1))}</td><td class="p-2.5 text-right font-bold">${kg(num(l.peso))}</td></tr>`).join('')}</tbody>
+            <tfoot><tr class="bg-slate-50 font-bold"><td class="p-2.5">Total paletes</td><td class="p-2.5 text-right">${kg(totPal)}</td></tr></tfoot></table></div>` : ''}`;
+      }
+      function htmlFinal() {
+        const a = aberto(); if (!a) { T.tela = 'contagem'; return htmlContagem(); }
+        const ls = linhas(a.id);
+        return `<div class="flex flex-wrap items-center gap-2">${voltarBtn("ichpIr('contagem')", 'Voltar à contagem')}<h3 class="font-extrabold text-slate-800 ml-1">Contagem final</h3><span class="flex-1"></span>
+            <button onclick="ichpFinalizar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700"><i class="fa-solid fa-flag-checkered mr-1"></i>Finalizar inventário</button></div>
+          ${htmlResumo(a, ls, true)}`;
+      }
+      let tSis = null;
+      window.ichpSistema = function (v) {
+        const a = aberto(); if (!a) return;
+        const l = invs(), x = l.find(i => i.id === a.id); if (!x) return;
+        const n = num(v); x.pesoSistema = isFinite(n) ? n : null; gravar(KINV, l);
+        clearTimeout(tSis); tSis = setTimeout(() => log('Informou peso do sistema', x.pesoSistema == null ? '(apagou)' : kg(x.pesoSistema)), 1500);
+        // atualiza só os quadros de cima, sem perder o foco do campo
+        const ls = linhas(a.id), tmp = document.createElement('div'); tmp.innerHTML = htmlResumo(x, ls, true);
+        const novo = tmp.querySelector('#ichp-dif'), atual = $('ichp-dif'); if (novo && atual) atual.replaceWith(novo);
+      };
+      window.ichpFinalizar = function () {
+        const a = aberto(); if (!a) return;
+        const ls = linhas(a.id), tot = total(ls), sis = num(a.pesoSistema);
+        if (!ls.length) { alert('Nada foi contado ainda.'); return; }
+        if (!isFinite(sis) && !confirm('O peso do sistema não foi informado. Finalizar assim mesmo?')) return;
+        if (!confirm(`Finalizar o inventário CHP?\n\nPeso contado: ${kg(tot)}${isFinite(sis) ? `\nPeso no sistema: ${kg(sis)}\nDiferença: ${kg(r3(tot - sis))}` : ''}\n\nDepois de finalizado não dá para mudar a contagem.`)) return;
+        const l = invs(), x = l.find(i => i.id === a.id);
+        Object.assign(x, { status: 'finalizado', fimEm: new Date().toISOString(), fimPor: quem(), pesoContado: tot, registros: ls.length });
+        gravar(KINV, l);
+        log('Finalizou inventário', `Contado ${kg(tot)}` + (isFinite(sis) ? ` · sistema ${kg(sis)} · diferença ${kg(r3(tot - sis))}` : ' · sem peso do sistema') + ` · ${ls.length} registro(s)`);
+        msg = 'Inventário CHP finalizado.'; irTela('ver', x.id);
+      };
+
+      // ---------- inventários feitos ----------
+      function htmlFeitos() {
+        const l = invs().filter(i => i.status === 'finalizado').sort((a, b) => (b.fimEm || '').localeCompare(a.fimEm || ''));
+        return `<div class="flex flex-wrap items-center gap-2">${voltarBtn("ichpIr('menu')", 'Voltar')}<h3 class="font-extrabold text-slate-800 ml-1">Inventários feitos</h3></div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500 bg-slate-50"><th class="p-2.5">Finalizado</th><th class="p-2.5">Quem</th><th class="p-2.5 text-right">Contado</th><th class="p-2.5 text-right">Sistema</th><th class="p-2.5 text-right">Diferença</th><th class="p-2.5"></th></tr></thead>
+          <tbody class="divide-y divide-slate-100">${l.length ? l.map(i => { const tot = isFinite(num(i.pesoContado)) ? num(i.pesoContado) : total(linhas(i.id)), sis = num(i.pesoSistema), dif = isFinite(sis) ? r3(tot - sis) : null;
+            return `<tr class="hover:bg-slate-50 cursor-pointer" onclick="ichpIr('ver', '${i.id}')"><td class="p-2.5">${esc(dataHora(i.fimEm))}<div class="text-[11px] text-slate-400">início ${esc(dataHora(i.inicio))}</div></td><td class="p-2.5">${esc(i.fimPor || i.por || '—')}</td>
+              <td class="p-2.5 text-right font-bold">${kg(tot)}</td><td class="p-2.5 text-right">${isFinite(sis) ? kg(sis) : '—'}</td>
+              <td class="p-2.5 text-right font-bold ${dif == null ? 'text-slate-400' : Math.abs(dif) < 0.0005 ? 'text-emerald-700' : dif < 0 ? 'text-rose-700' : 'text-sky-700'}">${dif == null ? '—' : Math.abs(dif) < 0.0005 ? 'bate' : (dif < 0 ? 'baixar ' + kg(-dif) : 'adicionar ' + kg(dif))}</td>
+              <td class="p-2.5 text-right text-indigo-600 text-xs font-bold">Ver <i class="fa-solid fa-chevron-right"></i></td></tr>`; }).join('')
+            : '<tr><td colspan="6" class="p-6 text-center text-slate-400">Nenhum inventário finalizado.</td></tr>'}</tbody></table></div>`;
+      }
+      function htmlVer() {
+        const i = invs().find(x => x.id === T.ver); if (!i) { T.tela = 'feitos'; return htmlFeitos(); }
+        const ls = linhas(i.id);
+        return `<div class="flex flex-wrap items-center gap-2">${voltarBtn("ichpIr('feitos')", 'Inventários feitos')}<h3 class="font-extrabold text-slate-800 ml-1">Inventário CHP de ${esc(dataHora(i.fimEm || i.inicio))}</h3>
+            <span class="text-xs text-slate-500">início ${esc(dataHora(i.inicio))}${i.por ? ' por ' + esc(i.por) : ''} · finalizado por ${esc(i.fimPor || '—')}</span><span class="flex-1"></span>
+            ${podeApagar() ? `<button onclick="ichpApagarInv('${i.id}')" class="px-3 py-2 rounded-lg text-xs font-semibold border border-rose-200 text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash mr-1"></i>Excluir</button>` : ''}</div>
+          ${aviso()}${htmlResumo(i, ls, false)}
+          <details class="bg-white rounded-xl border border-slate-200 shadow-sm"><summary class="px-4 py-2.5 cursor-pointer text-sm font-bold text-slate-700">Registros da contagem, na ordem (${ls.length})</summary>
+            <table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${ls.map((l, n) => `<tr><td class="p-2 text-slate-400 w-10">${n + 1}</td><td class="p-2">${l.tipo === 'palete' ? 'PALETE ' + esc(l.nome || '') : `<span class="font-mono font-bold">${esc(l.sku)}</span> · ${qtdTxt(num(l.qtd))} un`}</td><td class="p-2 text-right font-bold">${kg(num(l.peso))}</td><td class="p-2 text-xs text-slate-500">${esc(dataHora(l.em))}${l.por ? ' · ' + esc(l.por) : ''}</td></tr>`).join('')}</tbody></table></details>`;
+      }
+      window.ichpApagarInv = function (id) {
+        if (!podeApagar()) return;
+        const i = invs().find(x => x.id === id); if (!i) return;
+        if (!confirm(`Excluir DEFINITIVAMENTE o inventário CHP de ${dataHora(i.fimEm || i.inicio)} e todos os registros dele?\n\nNão dá para desfazer.`)) return;
+        gravar(KINV, invs().filter(x => x.id !== id)); localStorage.removeItem(KL(id));
+        try { if (typeof nuvemApagarChaves === 'function') nuvemApagarChaves([KL(id)]); } catch (e) {}
+        log('Excluiu inventário', dataHora(i.fimEm || i.inicio)); irTela('feitos');
+      };
+
+      // ---------- tela ----------
+      function render() {
+        const sec = $('sec-inv-chp'); if (!sec) return;
+        const h = T.tela === 'cad' ? htmlCad() : T.tela === 'contagem' ? htmlContagem() : T.tela === 'final' ? htmlFinal() : T.tela === 'feitos' ? htmlFeitos() : T.tela === 'ver' ? htmlVer() : htmlMenu();
+        sec.innerHTML = `<div class="space-y-4 max-w-5xl">${h}</div>`;
+        if (T.tela === 'contagem') { desenharEntrada(); }
+        try { if (typeof invAplicarTrava === 'function') invAplicarTrava(); } catch (e) {}
+      }
+      window.ichpAbrir = render;
+      window.ichpAtiva = () => { const s = $('sec-inv-chp'); return !!s && !s.classList.contains('hidden'); };
+      // chegou contagem de outra pessoa (outro aparelho) pela nuvem: atualiza sem atrapalhar quem está digitando
+      try { if (window.TBXArmazem && TBXArmazem.observar) TBXArmazem.observar(k => {
+        if (!String(k).startsWith('tbx_invchp') || k === KTELA || !window.ichpAtiva()) return;
+        clearTimeout(window.__ichpT); window.__ichpT = setTimeout(() => {
+          const ae = document.activeElement, digitando = ae && ae.closest && ae.closest('#sec-inv-chp') && /INPUT|TEXTAREA/.test(ae.tagName) && ae.value;
+          if (!digitando) render();
+        }, 600); }); } catch (e) {}
+    })();
+
     // DEPÓSITOS: SUB-NAVIGATION & ACESSO
     let selectedDeposito = null;
     let sistemaData = [];
@@ -4367,7 +4712,8 @@
       if (t && !b) document.getElementById('page-title').insertAdjacentHTML('afterend', '<span id="inv-trava-banner" class="ml-3 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold"><i class="fa-solid fa-lock mr-1"></i>Inventário em andamento: finalize para sair</span>');
       else if (!t && b) b.remove();
       const cw = document.getElementById('calc-wrap');
-      if (cw) { cw.classList.toggle('hidden', !t); if (!t && typeof calcFechar === 'function') calcFechar(); }
+      const calcOk = t || (window.ichpAtiva && ichpAtiva());   // inventário em andamento ou tela do Inventário CHP
+      if (cw) { cw.classList.toggle('hidden', !calcOk); if (!calcOk && typeof calcFechar === 'function') calcFechar(); }
     }
 
     // CALCULADORA (durante o inventário): conta simples + − × ÷ e parênteses, sem eval; "Usar na quantidade" leva o resultado
@@ -7914,7 +8260,7 @@
     // outra pessoa, é registrado na tela dela). Fica um registro por dia na nuvem: tbx_log_AAAA-MM-DD.
     (function () {
       const PREF = 'tbx_log_';
-      const IGN = /^(tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
+      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
       const NOMES = { tbx_inventarios: 'Inventário', tbx_inventarios_removidos: 'Inventário (excluídos)', tbx_colaboradores: 'Colaboradores', tbx_depositos: 'Depósitos', tbx_setores: 'Setores',
         tbx_transportadoras: 'Transportadoras', tbx_produtos_historico: 'Cadastro de Produtos', tbx_segregados: 'Segregados', tbx_avarias: 'Avarias', tbx_admat: 'ADM.AT', tbx_movimentos: 'Controle de Inventário',
         tbx_movements: 'Movimentações', tbx_ajustes_saldo: 'Ajuste de saldo', tbx_inventory: 'Estoque', tbx_pp_contagens: 'Porta-palete', tbx_pp_sistema: 'Porta-palete (dados do sistema)', tbx_mural: 'Mural',
