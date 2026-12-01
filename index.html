@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261201-141500">
+  <meta name="tbx-versao" content="20261201-143000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -3943,6 +3943,7 @@
         const R = typeof PP_RUAS !== 'undefined' ? PP_RUAS : 28, C = typeof PP_COLS !== 'undefined' ? PP_COLS : 21, A = typeof PP_ALT !== 'undefined' ? PP_ALT : 6;
         for (let r = 1; r <= R; r++) for (let c = 1; c <= C; c++) for (let a = 1; a <= A; a++) ['A', 'B'].forEach(l => set.add(`PP${z(r)}.${z(c)}.${z(a)}.${l}`));
         try { const sis = ler('tbx_pp_sistema', {}) || {}; Object.values(sis).forEach(x => ((x && x.linhas) || []).forEach(l => { const p = String((l && l[0]) || '').trim().toUpperCase(); if (POS_RE.test(p)) set.add(p); })); } catch (e) {}
+        set.add('BO.AT');   // Booking: uma posição só
         POS_SET = set; return set;
       }
       const posChave = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^PP/, '');
@@ -3954,7 +3955,7 @@
         const it = S.draft && S.draft.itens[i], el = $('ppck-posok-' + i); if (!it || !el) return;
         const txt = it.posTxt != null ? it.posTxt : it.posicao;
         el.innerHTML = it.posicao ? '<span class="text-emerald-700"><i class="fa-solid fa-circle-check mr-1"></i>Posição válida</span>'
-          : (txt ? '<span class="text-rose-600"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Escolha a posição na lista</span>' : '<span class="text-slate-400">Digite parte da posição (ex.: 01.02) e escolha na lista</span>');
+          : (txt ? '<span class="text-rose-600"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Escolha a posição na lista</span>' : '<span class="text-slate-400">Digite parte da posição (ex.: 01.02 ou BO) e escolha na lista</span>');
       }
       window.ppckPosDigitar = function (i, el) {
         const it = S.draft && S.draft.itens[i]; if (!it) return;
@@ -4046,7 +4047,7 @@
         if (!d.turno) { alert('Escolha o turno do checklist (1º ou 2º turno).'); return; }
         for (let i = 0; i < d.itens.length; i++) {
           const it = d.itens[i], n = d.itens.length > 1 ? ` (posição ${i + 1})` : '';
-          if (!it.posicao) { alert((it.posTxt ? `A posição "${it.posTxt}" não existe: escolha a posição na lista` : 'Informe a posição do porta-palete') + n + '.'); return; }
+          if (!it.posicao) { alert((it.posTxt ? `A posição "${it.posTxt}" não existe: escolha a posição na lista` : 'Informe a posição (porta-palete ou BO.AT)') + n + '.'); return; }
           if (!it.antes) { alert('Falta a foto de ANTES' + n + '.'); return; }
           if (!it.depois) { alert('Falta a foto de DEPOIS' + n + '.'); return; }
           if (!String(it.motivo || '').trim()) { alert('Descreva o motivo da irregularidade' + n + '.'); return; }
@@ -4084,9 +4085,9 @@
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
             <div class="flex items-center justify-between gap-2"><span class="text-sm font-extrabold text-slate-800">Posição ${i + 1}</span>
               <button type="button" onclick="ppckTirarItem(${i})" title="Remover esta posição" class="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash text-xs"></i></button></div>
-            <div><label class="block text-xs font-semibold text-slate-600 mb-1">1. Posição do porta-palete</label>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">1. Posição (porta-palete ou BO.AT)</label>
               <div class="relative w-full sm:w-72">
-                <input data-ppck-pos type="text" value="${esc(it.posTxt != null ? it.posTxt : it.posicao)}" oninput="ppckPosDigitar(${i}, this)" onkeydown="ppckPosTecla(${i}, event)" onfocus="if (!S_POS_OK(${i})) ppckPosDigitar(${i}, this)" onblur="ppckPosSair(${i})" placeholder="Ex.: PP01.02.03.A" autocomplete="off" data-sem-corretor autocapitalize="characters" class="w-full border ${it.posicao ? 'border-emerald-400' : 'border-slate-300'} rounded-lg p-2.5 text-sm font-mono uppercase">
+                <input data-ppck-pos type="text" value="${esc(it.posTxt != null ? it.posTxt : it.posicao)}" oninput="ppckPosDigitar(${i}, this)" onkeydown="ppckPosTecla(${i}, event)" onfocus="if (!S_POS_OK(${i})) ppckPosDigitar(${i}, this)" onblur="ppckPosSair(${i})" placeholder="Ex.: PP01.02.03.A ou BO.AT" autocomplete="off" data-sem-corretor autocapitalize="characters" class="w-full border ${it.posicao ? 'border-emerald-400' : 'border-slate-300'} rounded-lg p-2.5 text-sm font-mono uppercase">
                 <div id="ppck-sug-${i}" class="hidden absolute z-20 left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg"></div>
               </div>
               <p id="ppck-posok-${i}" class="text-[11px] mt-1"></p></div>
@@ -4285,7 +4286,7 @@
             return;
           }
           const d = v[col.dest]; if (d == null || d === '') return;
-          const pos = String(d).trim().toUpperCase(); if (!/^PP\d/.test(pos)) return;
+          const pos = String(d).trim().toUpperCase(); if (!/^PP\d/.test(pos) && pos !== 'BO.AT') return;
           const g = k => col[k] >= 0 ? v[col[k]] : undefined;
           (mapa[pos] = mapa[pos] || []).push({ ts: relTs(g('data'), g('hora')), id: g('id'), sku: g('sku') == null ? '' : String(g('sku')), qtd: g('qtd'), resp: g('resp') == null ? '' : String(g('resp')).trim(), orig: g('orig') == null ? '' : String(g('orig')), desc: g('desc') == null ? '' : String(g('desc')) });
         }, async nr => { const t = Date.now(); if (t - ult > 150) { ult = t; prog(nr); await new Promise(r => setTimeout(r, 0)); } });
