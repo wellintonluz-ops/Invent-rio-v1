@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261202-112500">
+  <meta name="tbx-versao" content="20261204-153000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2226,8 +2226,8 @@
       const IDB = (() => {
         let aberto = null;
         const abrir = () => aberto || (aberto = new Promise((ok, falha) => {
-          const r = indexedDB.open('tbx_nuvem', 1);
-          r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('base')) db.createObjectStore('base'); if (!db.objectStoreNames.contains('copias')) db.createObjectStore('copias', { autoIncrement: true }); };
+          const r = indexedDB.open('tbx_nuvem', 2);
+          r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('base')) db.createObjectStore('base'); if (!db.objectStoreNames.contains('copias')) db.createObjectStore('copias', { autoIncrement: true }); if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs'); };
           r.onsuccess = () => ok(r.result); r.onerror = () => falha(r.error);
         }));
         const tx = async (store, modo, fn) => {
@@ -2238,6 +2238,8 @@
           async todasBases() { const out = {}; await tx('base', 'readonly', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { out[c.key] = c.value; c.continue(); } }; }); return out; },
           gravarBase: (k, t) => tx('base', 'readwrite', s => { if (t == null) s.delete(k); else s.put(t, k); }),
           guardarCopia: (k, t) => tx('copias', 'readwrite', s => { s.add({ key: k, texto: t, em: new Date().toISOString() }); }),
+          async pegarBlob(id) { let v; await tx('blobs', 'readonly', s => { const r = s.get(id); r.onsuccess = () => { v = r.result; }; }); return v; },
+          guardarBlob: (id, t) => tx('blobs', 'readwrite', s => { s.put(t, id); }),
         };
       })();
       const N = window.NUVEM = { aplicando: 0, hash, dividir, mesclar, mesclar3, sincronizavel, estado: {}, base: {}, novos: {}, adapter: null, email: '', ocupado: false, pend: {}, ui: {}, travas: {} };
@@ -2348,11 +2350,79 @@
         salvarEstado();
       };
 
+      // ---------- Imagens e arquivos (data:...;base64, maiores que ~4 KB) vão para a nuvem UMA vez, em documentos próprios ----------
+      // Antes: toda alteração numa chave regravava (e todo mundo baixava de novo) todas as fotos dela — a chave do Treinamento tinha
+      // 10 MB (51 partes) por causa das fotos e estourava a cota diária do Firestore. Agora a chave leva só a referência da foto.
+      // O navegador continua vendo o texto completo (com as fotos): a troca acontece só na ida e na volta da nuvem.
+      const BLOB_RE = /data:[a-zA-Z0-9.+\/-]+;base64,[A-Za-z0-9+\/=]{6000,}/g, BLOB_REF = /tbxblob:([0-9a-z-]+):(\d+)/g;
+      const blobId = u => hash(u).replace(':', '-');
+      const BLOBS = new Map();                 // id -> dataURL (memória desta página)
+      let blobsEnviados = null;                // ids que já estão na nuvem (este navegador enviou ou baixou)
+      const enviadosSet = () => { if (!blobsEnviados) { try { blobsEnviados = new Set(JSON.parse(localStorage.getItem('nuvem_blobs_ok') || '[]')); } catch (e) { blobsEnviados = new Set(); } } return blobsEnviados; };
+      const enviadosSalvar = () => { try { localStorage.setItem('nuvem_blobs_ok', JSON.stringify([...enviadosSet()])); } catch (e) {} };
+      function desidratar(texto) {
+        const novos = new Map();
+        if (texto == null || texto.length < 6000 || texto.indexOf(';base64,') < 0) return { texto, novos };
+        const t2 = texto.replace(BLOB_RE, u => { const id = blobId(u); if (!BLOBS.has(id)) BLOBS.set(id, u); novos.set(id, u); return 'tbxblob:' + id + ':' + Math.ceil(u.length / CHUNK); });
+        return { texto: t2, novos };
+      }
+      let indiceLocal = false;
+      function indexarLocais() {        // as fotos que já estão nos dados deste navegador não precisam ser baixadas de novo
+        if (indiceLocal) return; indiceLocal = true;
+        try { Object.keys(localStorage).filter(sincronizavel).forEach(k => { const t = localStorage.getItem(k); if (t && t.indexOf(';base64,') >= 0) (t.match(BLOB_RE) || []).forEach(u => { const id = blobId(u); if (!BLOBS.has(id)) BLOBS.set(id, u); }); }); } catch (e) {}
+      }
+      async function hidratar(texto, adapter) {
+        if (texto == null || texto.indexOf('tbxblob:') < 0) return texto;
+        const refs = new Map(); let m; BLOB_REF.lastIndex = 0;
+        while ((m = BLOB_REF.exec(texto))) refs.set(m[1], +m[2]);
+        for (const [id, n] of refs) {
+          if (BLOBS.has(id)) continue;
+          let u = null; try { u = await IDB.pegarBlob(id); } catch (e) {}
+          if (!u) { indexarLocais(); u = BLOBS.get(id) || null; }
+          if (!u && adapter) { u = await adapter.lerBlob(id, n); try { await IDB.guardarBlob(id, u); } catch (e) {} enviadosSet().add(id); enviadosSalvar(); }
+          if (u) BLOBS.set(id, u);
+        }
+        return texto.replace(BLOB_REF, (x, id) => BLOBS.get(id) || x);
+      }
+
       /* ---------- Firebase (login Google + Firestore) ---------- */
       function criarAdapterFirebase(fb, db) {
         const refMeta = k => fb.doc(db, COL_META, k), refParte = (k, i) => fb.doc(db, COL_PARTES, k + '~' + i);
         const faixa = n => Array.from({ length: n }, (_, i) => i);
+        const metaDe = (id, x) => ({ key: id, v: x.v || 0, n: x.n || 0, apagado: !!x.apagado, por: x.por || '', lk: x.lk || null });
+        // travas de sessão (login aberto) ficam fora da coleção que todo mundo escuta: renovar a própria sessão não gera leitura nos outros
+        const refTrava = c => String(c).startsWith('sessao.') ? fb.doc(db, COL_PARTES, 'trava~' + c) : refMeta('trava~' + c);
+        async function enviarBlobs(novos) {
+          const ok = enviadosSet(); let mudou = false;
+          for (const [id, u] of novos) {
+            if (ok.has(id)) continue;
+            const partes = dividir(u);
+            for (let i = 0; i < partes.length; i++) await fb.setDoc(refParte('blob~' + id, i), { t: partes[i] });
+            ok.add(id); mudou = true; try { await IDB.guardarBlob(id, u); } catch (e) {}
+          }
+          if (mudou) enviadosSalvar();
+        }
+        let ouvintes = [], fila = [], snapPronto = null;
         return {
+          async lerBlob(id, n) { const p = await Promise.all(faixa(n).map(i => fb.getDoc(refParte('blob~' + id, i)))); if (p.some(d => !d.exists())) throw new Error('foto ' + id + ' não encontrada na nuvem'); return p.map(d => d.data().t).join(''); },
+          // Uma leitura só da lista de chaves ao abrir (antes: lista + escuta = o dobro de leituras). As mudanças seguintes vão para ouvir().
+          metasIniciais() {
+            if (snapPronto) return snapPronto;
+            let primeiro = true;
+            snapPronto = new Promise((ok, falha) => {
+              fb.onSnapshot(fb.collection(db, COL_META), snap => {
+                if (primeiro) { primeiro = false; ok(snap.docs.map(d => metaDe(d.id, d.data()))); return; }
+                snap.docChanges().forEach(ch => {
+                  if (ch.type === 'removed' || ch.doc.metadata.hasPendingWrites) return;
+                  const m = metaDe(ch.doc.id, ch.doc.data());
+                  if (ouvintes.length) ouvintes.forEach(f => f(m)); else fila.push(m);
+                });
+              }, err => { if (primeiro) { primeiro = false; snapPronto = null; falha(err); } else console.warn('nuvem (escuta):', err); });
+            });
+            return snapPronto;
+          },
+          // escuta um documento de trava só (a sessão do próprio login)
+          ouvirTrava(codigo, cb) { return fb.onSnapshot(refTrava(codigo), d => { if (d.metadata.hasPendingWrites) return; cb(d.exists() ? (d.data().lk || null) : null); }, () => {}); },
           // Histórico de Ações: cada registro é um documento próprio (não entra na sincronização das telas; só o relatório do ADM lê)
           async logGravar(lista) {
             if (fb.writeBatch) { const b = fb.writeBatch(db); lista.forEach(e => b.set(fb.doc(db, COL_PARTES, 'hist~' + e.ts + '~' + e.id), { hist: e })); await b.commit(); }
@@ -2362,21 +2432,21 @@
             const q = fb.query(fb.collection(db, COL_PARTES), fb.orderBy(fb.documentId()), fb.startAt('hist~' + deIso), fb.endAt('hist~' + ateIso + '\uf8ff'));
             const r = await fb.getDocs(q); return r.docs.map(d => (d.data() || {}).hist).filter(Boolean);
           },
-          async listarMetas() { const s = await fb.getDocs(fb.collection(db, COL_META)); return s.docs.map(d => { const x = d.data(); return { key: d.id, v: x.v || 0, n: x.n || 0, apagado: !!x.apagado, por: x.por || '', lk: x.lk || null }; }); },
+          async listarMetas() { return this.metasIniciais(); },
           // TRAVA DE DEPÓSITO: um documento "trava~<sigla>" por depósito. A verificação e a gravação acontecem na mesma transação,
           // então duas pessoas nunca conseguem pegar o mesmo depósito ao mesmo tempo. Trava sem renovação por "ttl" ms é considerada abandonada.
           travar(codigo, dono, nome, ttl) {
             return fb.runTransaction(db, async tx => {
-              const ref = refMeta('trava~' + codigo), snap = await tx.get(ref), x = snap.exists() ? snap.data() : {}, lk = x.lk || null, agora = Date.now();
+              const ref = refTrava(codigo), snap = await tx.get(ref), x = snap.exists() ? snap.data() : {}, lk = x.lk || null, agora = Date.now();
               if (lk && lk.dono !== dono && agora - lk.ts < ttl) return { ok: false, lk };
               const novo = { dono, nome, ts: agora, desde: lk && lk.dono === dono ? lk.desde : agora };
-              tx.set(refMeta('trava~' + codigo), { v: (x.v || 0) + 1, n: 0, apagado: false, por: nome, lk: novo, em: fb.serverTimestamp() });
+              tx.set(ref, { v: (x.v || 0) + 1, n: 0, apagado: false, por: nome, lk: novo, em: fb.serverTimestamp() });
               return { ok: true, lk: novo };
             });
           },
           liberar(codigo, dono, forcar) {
             return fb.runTransaction(db, async tx => {
-              const ref = refMeta('trava~' + codigo), snap = await tx.get(ref); if (!snap.exists()) return { ok: true };
+              const ref = refTrava(codigo), snap = await tx.get(ref); if (!snap.exists()) return { ok: true };
               const x = snap.data(), lk = x.lk || null;
               if (lk && lk.dono !== dono && !forcar) return { ok: false, lk };
               tx.set(ref, { v: (x.v || 0) + 1, n: 0, apagado: false, por: x.por || '', lk: null, em: fb.serverTimestamp() });
@@ -2391,14 +2461,17 @@
               const x = s1.data(); if (x.apagado) return { texto: null, v: x.v || 0 };
               const texto = await this.lerTexto(key, x.n || 0);
               const s2 = await fb.getDoc(refMeta(key));
-              if (s2.exists() && (s2.data().v || 0) === (x.v || 0)) return { texto, v: x.v || 0 };
+              if (s2.exists() && (s2.data().v || 0) === (x.v || 0)) return { texto: await hidratar(texto, this), v: x.v || 0 };
             }
             throw new Error('a chave ' + key + ' está mudando muito rápido; tente de novo');
           },
           // Grava uma chave. Se a nuvem mudou desde a versão em que este navegador se baseou, mescla em 3 vias (base x daqui x nuvem) dentro da transação.
-          gravar(key, texto, baseV, por, opc) {
-            const base = opc && opc.base != null ? opc.base : null, atrasada = !!(opc && opc.atrasada);
-            return fb.runTransaction(db, async tx => {
+          async gravar(key, textoCheio, baseV, por, opc) {
+            const atrasada = !!(opc && opc.atrasada);
+            // fotos/arquivos sobem antes (uma vez só); a chave vai com as referências
+            const d = desidratar(textoCheio), texto = d.texto, base = opc && opc.base != null ? desidratar(opc.base).texto : null;
+            await enviarBlobs(d.novos);
+            const r = await fb.runTransaction(db, async tx => {
               const snap = await tx.get(refMeta(key)), m = snap.exists() ? snap.data() : null;
               let final = texto, conflito = false;
               if (m && !m.apagado && m.n > 0 && (m.v !== baseV || atrasada)) {
@@ -2413,6 +2486,8 @@
               tx.set(refMeta(key), { v, n: partes.length, apagado: false, por, em: fb.serverTimestamp() });
               return { v, texto: final, conflito };
             });
+            r.texto = r.texto === texto ? textoCheio : await hidratar(r.texto, this);
+            return r;
           },
           apagar(key, baseV, por) {
             return fb.runTransaction(db, async tx => {
@@ -2424,10 +2499,8 @@
             });
           },
           ouvir(cb) {
-            return fb.onSnapshot(fb.collection(db, COL_META), snap => snap.docChanges().forEach(ch => {
-              if (ch.type === 'removed' || ch.doc.metadata.hasPendingWrites) return;
-              const x = ch.doc.data(); cb({ key: ch.doc.id, v: x.v || 0, n: x.n || 0, apagado: !!x.apagado, por: x.por || '', lk: x.lk || null });
-            }));
+            ouvintes.push(cb); const f = fila; fila = []; f.forEach(m => cb(m));
+            return () => { ouvintes = ouvintes.filter(x => x !== cb); };
           }
         };
       }
@@ -2442,6 +2515,8 @@
         $('nuvem-btn-offline').classList.toggle('hidden', !offline);
         $('nuvem-spin').classList.toggle('hidden', login || offline || erro);
       };
+      const ehCota = e => !!e && (e.code === 'resource-exhausted' || /resource-exhausted|quota|too many requests/i.test(String(e.message || e)));
+      window.tbxEhCota = ehCota;
       const esconderTela = () => { const o = $('nuvem-overlay'); if (o) o.classList.add('hidden'); };
       const rodape = (txt, cor) => { const el = $('nuvem-status'); if (el) { el.innerText = txt; el.className = 'text-[11px] ' + (cor || 'text-slate-400'); } };
 
@@ -2604,7 +2679,7 @@
             recarregarJa: () => recarregarAgora(false),
           };
           try { await N.iniciar(adapter, email); }
-          catch (e) { console.warn('nuvem:', e); iniciado = false; return tela('Não consegui sincronizar com a nuvem. Confira as regras do Firestore e a internet.', { erro: true, offline: true }); }
+          catch (e) { console.warn('nuvem:', e); iniciado = false; return tela(ehCota(e) ? 'A nuvem atingiu o limite diário de uso (cota do Firestore). Ela volta sozinha à meia-noite do horário do Pacífico (por volta de 5h da manhã). Enquanto isso dá para continuar sem nuvem.' : 'Não consegui sincronizar com a nuvem. Confira as regras do Firestore e a internet.', { erro: true, offline: true }); }
           esconderTela(); restaurarTela();
           $('nuvem-usuario').innerText = email; $('nuvem-bloco').classList.remove('hidden'); rodape('Nuvem: sincronizado', 'text-emerald-400');
           adapter.ouvir(m => { if (String(m.key).startsWith('trava~')) { N.travas[m.key.slice(6)] = m.lk || null; try { if (window.tbxSessaoAoMudar) tbxSessaoAoMudar(m.key.slice(6), m.lk || null); } catch (e) {} try { if (typeof depRenderLista === 'function' && document.getElementById('deposito-menu') && !document.getElementById('deposito-menu').classList.contains('hidden')) depRenderLista(); } catch (e) {} return; } N.aplicarRemoto(m).catch(err => console.warn('nuvem:', err)); });
@@ -2888,7 +2963,8 @@
     // Usa um documento "trava~sessao.<login>" na nuvem (igual à trava de depósito): a tela ativa renova a cada 45 s;
     // sem renovação por 2 min a tela é considerada fechada. Quem entra com um login já aberto escolhe se usa esta tela (a outra é bloqueada).
     (function () {
-      const TTL = 2 * 60 * 1000, RENOVAR = 45 * 1000;
+      const TTL = 10 * 60 * 1000, RENOVAR = 4 * 60 * 1000;
+      let espera = 0, proxima = 0, escutando = null;   // depois de erro (sem internet / cota): espera cada vez mais antes de tentar de novo
       const novoId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
       let abaId = (() => { let id = ''; try { id = sessionStorage.getItem('tbx_aba_id'); if (!id) { id = novoId(); sessionStorage.setItem('tbx_aba_id', id); } } catch (e) { id = 'x' + Math.random().toString(36).slice(2); } return id; })();
       // "Duplicar guia" copia a identidade da tela (e o login) para a guia nova: ela pergunta às outras guias se o número já
@@ -2983,16 +3059,21 @@
         if (l !== loginAtual) { loginAtual = l; estado = 'livre'; }
         if (!nuvemPronta()) return;
         const N = window.NUVEM;
+        if (Date.now() < proxima) return;
+        if (estado === 'ativo' && escutando !== l && N.adapter.ouvirTrava) {     // aviso na hora quando outra tela pega este login
+          escutando = l; N.adapter.ouvirTrava(cod(l), lk => { try { window.tbxSessaoAoMudar(cod(l), lk); } catch (e) {} });
+        }
         if (estado === 'livre' || (estado === 'ativo' && Date.now() - ultimo > RENOVAR)) {
           ocupado = true;
           try {
             const r = await N.adapter.travar(cod(l), abaId, l + ' · ' + aparelho(), TTL);
+            espera = 0;
             if (loginSessao() !== l) return;
             if (r.ok) { estado = 'ativo'; ultimo = Date.now(); }
             else if (!r.lk || !r.lk.dono || r.lk.dono === abaId) { /* resposta estranha: tenta de novo no próximo ciclo, não desconecta */ }
             else if (estado === 'livre') perguntar(r.lk);
             else bloquear(r.lk);
-          } catch (e) { /* sem conexão: tenta de novo no próximo ciclo */ }
+          } catch (e) { espera = Math.min(espera ? espera * 2 : 30000, 10 * 60000); proxima = Date.now() + espera; /* sem conexão ou cota: tenta de novo mais tarde */ }
           finally { ocupado = false; }
         }
       }
@@ -4934,8 +5015,8 @@
     // TRAVA DE DEPÓSITO (na nuvem): só uma pessoa conta um depósito por vez; depósitos diferentes ficam livres.
     // A trava é pega ao iniciar a contagem, renovada a cada 30 s e solta quando o inventário termina (ou é cancelado).
     // Sem renovação por 30 min ela é considerada abandonada e o depósito libera sozinho; o ADM também pode liberar na hora.
-    const DEP_LOCK_TTL = 30 * 60 * 1000, DEP_LOCK_RENOVAR = 30 * 1000;
-    let depLockMeu = null, depLockTs = 0, depLockOcupado = false, depLockAvisou = false;
+    const DEP_LOCK_TTL = 30 * 60 * 1000, DEP_LOCK_RENOVAR = 3 * 60 * 1000;
+    let depLockMeu = null, depLockTs = 0, depLockOcupado = false, depLockAvisou = false, depLockEspera = 0, depLockProx = 0;
     const depLockDono = () => {
       let id = ''; try { id = localStorage.getItem('nav_id_lock'); if (!id) { id = Math.random().toString(36).slice(2, 10); localStorage.setItem('nav_id_lock', id); } } catch (e) { id = 'x'; }
       return ((window.NUVEM && window.NUVEM.email) || 'local') + '#' + id;
@@ -4952,7 +5033,7 @@
         const r = await N.adapter.travar(codigo, depLockDono(), depLockQuem(), DEP_LOCK_TTL);
         if (!r.ok) { alert(`O depósito ${codigo} já está sendo contado por ${depLockTexto(r.lk)}.\n\nSó uma pessoa por vez pode contar o mesmo depósito. Aguarde ela finalizar (ou peça ao ADM para liberar).`); return false; }
         depLockMeu = codigo; depLockTs = Date.now(); depLockAvisou = false; return true;
-      } catch (e) { console.warn('trava:', e); alert('Não consegui verificar a trava do depósito na nuvem. Confira a internet e tente de novo.'); return false; }
+      } catch (e) { console.warn('trava:', e); alert(window.tbxEhCota && tbxEhCota(e) ? 'A nuvem atingiu o limite diário de uso (cota do Firestore), então não dá para conferir se alguém já está contando este depósito.\n\nO limite volta sozinho por volta de 5h da manhã. Avise o ADM.' : 'Não consegui verificar a trava do depósito na nuvem. Confira a internet e tente de novo.'); return false; }
     }
 
     function depCodigoAtivo() {
@@ -4964,17 +5045,18 @@
 
     async function depLockTick() {
       const N = window.NUVEM;
-      if (!N || !N.adapter || depLockOcupado || location.hash === '#nuvem-teste') return;
+      if (!N || !N.adapter || depLockOcupado || location.hash === '#nuvem-teste' || Date.now() < depLockProx) return;
       depLockOcupado = true;
       try {
         const ativo = depCodigoAtivo();
         if (depLockMeu && depLockMeu !== ativo) { await N.adapter.liberar(depLockMeu, depLockDono(), false); depLockMeu = null; }
         if (ativo && (!depLockMeu || Date.now() - depLockTs > DEP_LOCK_RENOVAR)) {
           const r = await N.adapter.travar(ativo, depLockDono(), depLockQuem(), DEP_LOCK_TTL);
+          depLockEspera = 0;
           if (r.ok) { depLockMeu = ativo; depLockTs = Date.now(); depLockAvisou = false; }
           else if (!depLockAvisou) { depLockAvisou = true; alert(`Atenção: o depósito ${ativo} passou a ser contado por ${depLockTexto(r.lk)} (a sua trava expirou ou foi liberada pelo ADM).\n\nAvise o ADM antes de continuar, para evitar duas contagens no mesmo depósito.`); }
         }
-      } catch (e) { /* sem conexão: segue contando, tenta de novo no próximo ciclo */ }
+      } catch (e) { depLockEspera = Math.min(depLockEspera ? depLockEspera * 2 : 30000, 10 * 60000); depLockProx = Date.now() + depLockEspera; /* sem conexão ou cota: segue contando, tenta de novo mais tarde */ }
       finally { depLockOcupado = false; }
     }
     setInterval(depLockTick, 5000);
@@ -12373,7 +12455,7 @@
         }
         badge();
       }
-      // Inventários sendo feitos agora (trava do depósito na nuvem, renovada a cada 30 s; sem renovação por 30 min = abandonada)
+      // Inventários sendo feitos agora (trava do depósito na nuvem, renovada a cada 3 min; sem renovação por 30 min = abandonada)
       function emAndamento() {
         const tv = (window.NUVEM && NUVEM.travas) || {}, agora = Date.now();
         let deps = []; try { deps = (typeof depositosCad !== 'undefined' && depositosCad) || JSON.parse(localStorage.getItem('tbx_depositos')) || []; } catch (e) {}
