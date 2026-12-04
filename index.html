@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261204-153000">
+  <meta name="tbx-versao" content="20261204-160000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2410,14 +2410,16 @@
             if (snapPronto) return snapPronto;
             let primeiro = true;
             snapPronto = new Promise((ok, falha) => {
-              fb.onSnapshot(fb.collection(db, COL_META), snap => {
-                if (primeiro) { primeiro = false; ok(snap.docs.map(d => metaDe(d.id, d.data()))); return; }
+              // espera a resposta da nuvem (não só o cache) para começar; sem resposta em 30 s = sem conexão
+              const limite = setTimeout(() => { if (primeiro) { primeiro = false; snapPronto = null; falha(new Error('sem resposta da nuvem')); } }, 30000);
+              fb.onSnapshot(fb.collection(db, COL_META), { includeMetadataChanges: true }, snap => {
+                if (primeiro) { if (snap.metadata && snap.metadata.fromCache) return; primeiro = false; clearTimeout(limite); ok(snap.docs.map(d => metaDe(d.id, d.data()))); return; }
                 snap.docChanges().forEach(ch => {
                   if (ch.type === 'removed' || ch.doc.metadata.hasPendingWrites) return;
                   const m = metaDe(ch.doc.id, ch.doc.data());
                   if (ouvintes.length) ouvintes.forEach(f => f(m)); else fila.push(m);
                 });
-              }, err => { if (primeiro) { primeiro = false; snapPronto = null; falha(err); } else console.warn('nuvem (escuta):', err); });
+              }, err => { if (primeiro) { primeiro = false; clearTimeout(limite); snapPronto = null; falha(err); } else console.warn('nuvem (escuta):', err); });
             });
             return snapPronto;
           },
@@ -2648,7 +2650,10 @@
         let fb;
         try { fb = await Promise.race([carregarFirebase(), new Promise((_, rej) => setTimeout(() => rej(new Error('tempo esgotado')), 20000))]); }
         catch (e) { return tela('Não consegui conectar ao Firebase (verifique a internet).', { erro: true, offline: true }); }
-        const app = fb.initializeApp(CFG), auth = fb.getAuth(app), db = fb.getFirestore(app);
+        const app = fb.initializeApp(CFG), auth = fb.getAuth(app);
+        // Cache do Firestore neste navegador: ao recarregar a página, a lista de chaves volta do cache e a nuvem só cobra
+        // a leitura do que mudou (em vez de ler todas as chaves de novo a cada recarga).
+        let db; try { db = fb.initializeFirestore && fb.persistentLocalCache && fb.persistentMultipleTabManager ? fb.initializeFirestore(app, { localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }) }) : fb.getFirestore(app); } catch (e) { console.warn('cache do Firestore indisponível:', e); db = fb.getFirestore(app); }
         let iniciado = false;
         $('nuvem-btn-login').onclick = async () => {
           const p = new fb.GoogleAuthProvider(); p.setCustomParameters({ hd: DOMINIO.slice(1), prompt: 'select_account' });
