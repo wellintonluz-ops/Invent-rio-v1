@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261204-170000">
+  <meta name="tbx-versao" content="20261204-180000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -3206,6 +3206,7 @@
             <nav class="flex-1 overflow-y-auto p-4 space-y-1.5">
               <button id="ind-nav-analise" onclick="indIrTela('analise')" class="w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-all duration-200"><i class="fa-solid fa-chart-line w-5 h-5 mr-3 flex items-center justify-center"></i><span class="sidebar-label">Análise tabela geral</span></button>
               <button id="ind-nav-acao" onclick="indIrTela('acao')" class="w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-all duration-200"><i class="fa-solid fa-sliders w-5 h-5 mr-3 flex items-center justify-center"></i><span class="sidebar-label">Ação</span></button>
+              <button id="ind-nav-arquivo" onclick="indIrTela('arquivo')" class="w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-all duration-200"><i class="fa-solid fa-box-archive w-5 h-5 mr-3 flex items-center justify-center"></i><span class="sidebar-label">Armazenamento</span></button>
             </nav>
           </aside>
           <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -3296,6 +3297,7 @@
         indPintarNav();
         const mp = $('ind-main');
         if (indTela === 'acao') { if (mp) mp.classList.remove('ac-fundo'); return indRenderAcao(box); }
+        if (indTela === 'arquivo') { if (mp) mp.classList.remove('ac-fundo'); return indRenderArquivo(box); }
         const deps = indSelecionados();
         if (mp) mp.classList.toggle('ac-fundo', indModo === 'tabela' && deps.length > 0);
         if (indModo === 'config' || !deps.length) return indRenderConfig(box, deps);
@@ -3497,8 +3499,33 @@
           </table></div></div>`;
       }
       const cobDataOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
-      window.indCobAdd = function (v) { if (!cobDataOk(v)) return; const l = cobDias(); if (!l.includes(v)) indCobDias = l.concat(v); indFeitosRefaz(); };
-      window.indCobTirar = function (v) { const l = cobDias(); if (l.length > 1) { indCobDias = l.filter(x => x !== v); if (indDia === v) indDia = indCobDias[0]; if (indDetDia === v) { indDepSel = null; indDetDia = ''; } } indFeitosRefaz(); };
+      // Período: de uma data a outra (todos os dias no meio) ou o mês inteiro. Máximo 92 dias.
+      let indPeriodo = null;   // { de, ate, mes? }
+      const COB_MAX_DIAS = 92;
+      function cobDiasEntre(de, ate) {
+        const [a1, m1, d1] = de.split('-').map(Number), [a2, m2, d2] = ate.split('-').map(Number);
+        const l = [], fim = new Date(a2, m2 - 1, d2);
+        for (const d = new Date(a1, m1 - 1, d1); d <= fim && l.length < COB_MAX_DIAS; d.setDate(d.getDate() + 1)) l.push(indYmd(d));
+        return l;
+      }
+      window.indSetPeriodo = function (de, ate, mes) {
+        de = de || ($('cob-de') && $('cob-de').value) || ''; ate = ate || ($('cob-ate') && $('cob-ate').value) || '';
+        if (!cobDataOk(de) || !cobDataOk(ate)) { alert('Escolha as duas datas: "de" e "até".'); return; }
+        if (de > ate) [de, ate] = [ate, de];
+        const dias = cobDiasEntre(de, ate);
+        if (dias[dias.length - 1] !== ate) { alert(`O período pode ter no máximo ${COB_MAX_DIAS} dias. Mostrando de ${de.split('-').reverse().join('/')} até ${dias[dias.length - 1].split('-').reverse().join('/')}.`); ate = dias[dias.length - 1]; }
+        indPeriodo = { de, ate, mes: mes || '' }; indCobDias = dias; indDia = de;
+        indDepSel = null; indDetDia = ''; indFeitosFiltroReset = true; indFeitosRefaz();
+      };
+      window.indSetMes = function (ym) {
+        if (!/^\d{4}-\d{2}$/.test(ym || '')) return;
+        const [a, m] = ym.split('-').map(Number), hoje = indYmd(new Date());
+        let ate = indYmd(new Date(a, m, 0)); if (ate > hoje && `${a}-${String(m).padStart(2, '0')}-01` <= hoje) ate = hoje;   // mês atual: vai até hoje
+        indSetPeriodo(`${ym}-01`, ate, ym);
+      };
+      window.indPeriodoLimpar = function () { indPeriodo = null; indSetDia(indDia || indDiaRel(-1)); };
+      window.indCobAdd = function (v) { if (!cobDataOk(v)) return; indPeriodo = null; const l = cobDias(); if (!l.includes(v)) indCobDias = l.concat(v); indFeitosRefaz(); };
+      window.indCobTirar = function (v) { indPeriodo = null; const l = cobDias(); if (l.length > 1) { indCobDias = l.filter(x => x !== v); if (indDia === v) indDia = indCobDias[0]; if (indDetDia === v) { indDepSel = null; indDetDia = ''; } } indFeitosRefaz(); };
       window.indCobSo = function (v) { if (!cobDataOk(v)) return; indSetDia(v); };
       // clicar numa célula: tabela completa daquele depósito naquele dia, embaixo (marca como visto)
       window.indCobAbrir = function (y, nome) {
@@ -3560,7 +3587,9 @@
               </tr></thead><tbody id="ind-feitos-tbody" class="divide-y divide-blue-50">${linhas}</tbody></table></div></div></div>`;
         }
         const dmy = y => { const [a, m, d] = y.split('-').map(Number); return new Date(a, m - 1, d).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', ''); };
-        const chips = dias.length > 1 ? dias.map(y => `<span data-cob-dia="${y}" class="inline-flex items-center gap-1 pl-3 pr-1 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs font-semibold text-tbx-navy">${dmy(y)}<button onclick="indCobTirar('${y}')" title="Tirar esta data" class="w-5 h-5 rounded-full hover:bg-blue-200 text-slate-500"><i class="fa-solid fa-xmark text-[10px]"></i></button></span>`).join('') : '';
+        const chips = indPeriodo && dias.length > 1
+          ? `<span data-cob-periodo class="inline-flex items-center gap-1 pl-3 pr-1 py-1 rounded-full bg-tbx-navy text-white text-xs font-semibold">${indPeriodo.mes ? 'Mês ' + IND_MESES[Number(indPeriodo.mes.slice(5)) - 1] + '/' + indPeriodo.mes.slice(0, 4) + ' · ' : ''}${indPeriodo.de.split('-').reverse().join('/')} até ${indPeriodo.ate.split('-').reverse().join('/')} · ${dias.length} dias<button onclick="indPeriodoLimpar()" title="Voltar para um dia só" class="w-5 h-5 rounded-full hover:bg-white/20"><i class="fa-solid fa-xmark text-[10px]"></i></button></span>`
+          : dias.length > 1 ? dias.map(y => `<span data-cob-dia="${y}" class="inline-flex items-center gap-1 pl-3 pr-1 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs font-semibold text-tbx-navy">${dmy(y)}<button onclick="indCobTirar('${y}')" title="Tirar esta data" class="w-5 h-5 rounded-full hover:bg-blue-200 text-slate-500"><i class="fa-solid fa-xmark text-[10px]"></i></button></span>`).join('') : '';
         box.innerHTML = `<div class="w-full">
           <div class="bg-white rounded-xl border border-blue-100 shadow-sm p-4 flex flex-wrap items-center gap-2">
             <button onclick="indMoverDia(-1)" title="Dia anterior" class="w-9 h-9 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"><i class="fa-solid fa-chevron-left"></i></button>
@@ -3571,6 +3600,15 @@
             <label class="inline-flex items-center gap-1.5 text-xs text-slate-500 ml-1" title="Para ver mais de um dia na mesma tabela">+ outra data <input type="date" id="cob-add" onchange="indCobAdd(this.value)" class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"></label>
             <button onclick="indToggleDiv()" title="${indSoDiv ? 'Clique para voltar' : 'Lista todas as divergências das datas escolhidas, de todos os depósitos'}" class="px-3 py-2 rounded-lg text-sm font-semibold border ${indSoDiv ? 'bg-rose-600 text-white border-rose-600 hover:bg-rose-700 ring-2 ring-offset-1 ring-rose-300' : 'border-rose-300 text-rose-700 hover:bg-rose-50'}"><i class="fa-solid ${indSoDiv ? 'fa-filter-circle-xmark' : 'fa-triangle-exclamation'} mr-1.5"></i>${indSoDiv ? 'Lista de divergências: aberta (clique para fechar)' : 'Lista de divergências'}</button>
             <button onclick="indToggleNao()" data-btn-nao title="${indSoNao ? 'Clique para voltar' : 'Mostra só os não feitos das datas escolhidas'}" class="px-3 py-2 rounded-lg text-sm font-semibold border ${indSoNao ? 'bg-rose-700 text-white border-rose-700 ring-2 ring-offset-1 ring-rose-300' : 'border-rose-300 text-rose-700 hover:bg-rose-50'}"><i class="fa-solid ${indSoNao ? 'fa-filter-circle-xmark' : 'fa-xmark'} mr-1.5"></i>${indSoNao ? 'Não feitos: filtrado (clique para tirar)' : 'Não feitos'}</button>
+            <div class="w-full flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 mt-1">
+              <span class="text-xs font-semibold text-slate-600"><i class="fa-regular fa-calendar mr-1"></i>Período:</span>
+              <label class="inline-flex items-center gap-1 text-xs text-slate-500">de <input type="date" id="cob-de" value="${indPeriodo ? indPeriodo.de : ''}" class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"></label>
+              <label class="inline-flex items-center gap-1 text-xs text-slate-500">até <input type="date" id="cob-ate" value="${indPeriodo ? indPeriodo.ate : ''}" class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"></label>
+              <button onclick="indSetPeriodo()" class="px-3 py-1.5 rounded-lg text-sm font-semibold bg-tbx-navy text-white hover:opacity-90">Ver período</button>
+              <span class="text-xs text-slate-400 mx-1">ou</span>
+              <label class="inline-flex items-center gap-1 text-xs text-slate-500">mês inteiro <input type="month" id="cob-mes" value="${indPeriodo && indPeriodo.mes ? indPeriodo.mes : ''}" onchange="indSetMes(this.value)" class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"></label>
+              <button onclick="indSetMes('${indYmd(new Date()).slice(0, 7)}')" class="px-3 py-1.5 rounded-lg text-sm font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Este mês</button>
+            </div>
             ${chips ? `<div class="w-full flex flex-wrap items-center gap-1.5 pt-1"><span class="text-xs text-slate-500">Datas na tabela:</span>${chips}</div>` : ''}
           </div>
           ${indCobHtml()}
@@ -3591,20 +3629,20 @@
       window.indToggleNao = function () { indSoNao = !indSoNao; if (indSoNao) { indSoDiv = false; indDepSel = null; indDetDia = ''; } indFeitosRefaz(); };
       window.indFecharDet = function () { indSoDiv = false; indDepSel = null; indDetDia = ''; indFeitosRefaz(); };
       window.indToggleDiv = function () { indSoNao = false; indSoDiv = !indSoDiv; indDepSel = null; indDetDia = ''; indFeitosFiltroReset = true; indFeitosRefaz(); };
-      window.indSetDia = function (v) { if (!cobDataOk(v)) return; indDia = v; indCobDias = [v]; indDepSel = null; indDetDia = ''; indFeitosFiltroReset = true; indFeitosRefaz(); };
+      window.indSetDia = function (v) { if (!cobDataOk(v)) return; indPeriodo = null; indDia = v; indCobDias = [v]; indDepSel = null; indDetDia = ''; indFeitosFiltroReset = true; indFeitosRefaz(); };
       window.indMoverDia = function (n) { const [a, m, d] = (indDia || indDiaRel(-1)).split('-').map(Number), dt = new Date(a, m - 1, d + n); indSetDia(indYmd(dt)); };
       window.indRefreshFeitos = function () { const s = $('sec-controle-inventario'), f = $('vis-feitos'); if (s && f && !s.classList.contains('hidden') && !f.classList.contains('hidden')) indFeitosRefaz(); };
 
       // Menu lateral dos Indicadores: cada item é uma tela (Análise tabela geral, Inventários feitos, Ação...). "Ação" fica separada porque vai valer para várias telas de indicadores.
       function indPintarNav() {
-        [['analise', 'ind-nav-analise', 'Análise tabela geral'], ['acao', 'ind-nav-acao', 'Ação']].forEach(([t, id, nome]) => {
+        [['analise', 'ind-nav-analise', 'Análise tabela geral'], ['acao', 'ind-nav-acao', 'Ação'], ['arquivo', 'ind-nav-arquivo', 'Armazenamento']].forEach(([t, id, nome]) => {
           const b = $(id), on = indTela === t; if (!b) return;
           b.className = 'w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-all duration-200 ' + (on ? 'bg-white/10 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white');
           b.querySelector('i').className = b.querySelector('i').className.replace(/ ?text-(tbx-redlight|slate-400)/, '') + ' ' + (on ? 'text-tbx-redlight' : 'text-slate-400');
           if (on && $('ind-titulo')) $('ind-titulo').innerText = nome;
         });
       }
-      window.indIrTela = function (t) { indTela = t === 'acao' ? 'acao' : 'analise'; if (indTela === 'analise') indModo = 'tabela'; indRender(); };
+      window.indIrTela = function (t) { indTela = t === 'acao' || t === 'arquivo' ? t : 'analise'; if (indTela === 'analise') indModo = 'tabela'; indRender(); };
       window.indSetCriterio = function (sigla, v) { const c = indLerCrit(); c[sigla] = v === 'dia' ? 'dia' : 'sku'; localStorage.setItem('tbx_ind_criterios', JSON.stringify(c)); };
       window.indAbrirConfig = function () { indModo = 'config'; indRender(); };
       window.indFecharConfig = function () { if (!indSelecionados().length) return; indModo = 'tabela'; indRender(); };
@@ -3697,6 +3735,7 @@
         try { if (!indUltTabela) throw new Error('tabela não encontrada'); const d = indDesenharTabela(indUltTabela); png = d.cv.toDataURL('image/png'); larg = d.larg; }
         catch (e) { indAvisoEmail('erro', 'Não consegui montar a imagem da tabela (' + escHtml(e.message || String(e)) + ').'); return; }
         const html = `<div>${escHtml(frase)}</div><br><img src="${png}" width="${larg}" alt="Resumo Mensal De Acuracidade">`;
+        try { indPrintGuardar({ ref, frase, img: png, larg }); } catch (e) { console.warn('armazenamento do print:', e); }
         let copiou = Promise.resolve(false);
         try {
           if (navigator.clipboard && window.ClipboardItem) copiou = navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([frase], { type: 'text/plain' }) })]).then(() => true, () => false);
@@ -3710,6 +3749,86 @@
             indAvisoEmail('info', `Não consegui copiar automaticamente: a tabela foi <b>baixada</b> (${escHtml(a.download)}). Na conversa do Gmail clique em <b>Responder</b>, escreva <i>"${escHtml(frase)}"</i> e arraste a imagem para a mensagem.${abrir}`);
           }
         });
+      };
+
+      // ----- ARMAZENAMENTO: cada print enviado por e-mail fica guardado (mensagem + imagem, como foi para o Gmail) -----
+      // tbx_ind_prints = [{ id, em, por, porLogin, ref: 'AAAA-MM-DD', assunto, frase, img: dataURL png, larg }]  (mais novo primeiro)
+      // A imagem sobe uma vez para a nuvem em documento próprio (não pesa na leitura da lista).
+      const K_PRINTS = 'tbx_ind_prints';
+      const indPrintsLer = () => { try { const l = JSON.parse(localStorage.getItem(K_PRINTS) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+      const indPrintsGravar = l => localStorage.setItem(K_PRINTS, JSON.stringify(l));
+      let indArqMes = '', indArqVer = null;
+      function indPrintGuardar(o) {
+        const l = indPrintsLer(), agora = new Date().toISOString();
+        let u = null; try { u = window.usrSessao && usrSessao(); } catch (e) {}
+        const ult = l[0];
+        if (ult && ult.ref === o.ref && ult.img === o.img) { ult.em = agora; indPrintsGravar(l); return ult.id; }   // mesmo print de novo: não duplica
+        const id = 'ip' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        l.unshift({ id, em: agora, por: (u && (u.nome || u.login)) || '', porLogin: (u && u.login) || '', ref: o.ref, assunto: IND_EMAIL_ASSUNTO, frase: o.frase, img: o.img, larg: o.larg || 0 });
+        indPrintsGravar(l);
+        try { tbxLog('Indicadores', 'Guardou o print do e-mail', 'Relatório de ' + String(o.ref).split('-').reverse().join('/')); } catch (e) {}
+        return id;
+      }
+      window.indPrintGuardar = indPrintGuardar;
+      const indDH = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+      function indRenderArquivo(box) {
+        const todos = indPrintsLer();
+        const meses = [...new Set(todos.map(x => String(x.ref || x.em || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+        if (indArqMes && !meses.includes(indArqMes)) indArqMes = '';
+        const l = indArqMes ? todos.filter(x => String(x.ref || x.em || '').slice(0, 7) === indArqMes) : todos;
+        const nomeMes = ym => { const [a, m] = ym.split('-'); return IND_MESES[Number(m) - 1] + '/' + a; };
+        const cards = l.map(x => `<div class="bg-white rounded-xl border border-blue-100 shadow-sm overflow-hidden" data-print="${escHtml(x.id)}">
+            <div class="px-4 py-3 border-b border-blue-50 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span class="text-sm font-bold text-slate-800"><i class="fa-solid fa-envelope text-tbx-navy mr-1.5"></i>Relatório de ${escHtml(String(x.ref || '').split('-').reverse().join('/'))}</span>
+              <span class="text-xs text-slate-500">Gerado em ${escHtml(indDH(x.em))}${x.por ? ' por ' + escHtml(x.por) : ''}</span>
+              <div class="ml-auto flex items-center gap-2">
+                <button onclick="indPrintCopiar('${x.id}')" title="Copia de novo a mensagem + a imagem para colar no Gmail" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50"><i class="fa-regular fa-copy mr-1"></i>Copiar</button>
+                <button onclick="indPrintBaixar('${x.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-download mr-1"></i>Baixar imagem</button>
+                <button onclick="indPrintExcluir('${x.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-rose-200 text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash"></i></button>
+              </div>
+            </div>
+            <div class="p-4">
+              <p class="text-xs text-slate-400 mb-1">Assunto: ${escHtml(x.assunto || IND_EMAIL_ASSUNTO)}</p>
+              <p class="text-sm text-slate-800 mb-3">${escHtml(x.frase || '')}</p>
+              ${x.img ? `<img src="${x.img}" onclick="indPrintAbrir('${x.id}')" title="Clique para ver grande" class="max-w-full rounded border border-slate-200 cursor-zoom-in" style="max-height:340px">` : '<p class="text-xs text-slate-400">(imagem ainda carregando da nuvem)</p>'}
+            </div></div>`).join('');
+        box.innerHTML = `<div class="max-w-6xl space-y-4">
+          <div class="bg-white rounded-xl border border-blue-100 shadow-sm p-4 flex flex-wrap items-center gap-3">
+            <div><h3 class="text-base font-bold text-slate-800">Prints enviados por e-mail</h3>
+              <p class="text-xs text-slate-500">Cada vez que se usa <b>Enviar por e-mail</b> na Análise, a mensagem e a imagem ficam guardadas aqui, do jeito que foram para o Gmail.</p></div>
+            <label class="ml-auto text-sm font-semibold text-slate-700 flex items-center gap-2">Mês
+              <select onchange="indArqFiltro(this.value)" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"><option value="">Todos (${todos.length})</option>${meses.map(m => `<option value="${m}" ${m === indArqMes ? 'selected' : ''}>${nomeMes(m)} (${todos.filter(x => String(x.ref || x.em || '').slice(0, 7) === m).length})</option>`).join('')}</select></label>
+          </div>
+          <div id="ind-arq-aviso"></div>
+          ${cards || '<div class="bg-white rounded-xl border border-blue-100 p-8 text-center text-sm text-slate-400">Nenhum print guardado ainda. Eles aparecem aqui a partir do próximo <b>Enviar por e-mail</b>.</div>'}
+        </div>
+        <div id="ind-arq-modal" class="${indArqVer ? '' : 'hidden'} fixed inset-0 z-[300] bg-slate-900/80 flex items-center justify-center p-4" onclick="if (event.target === this) indPrintFechar()">
+          ${indArqVer ? `<div class="bg-white rounded-xl max-w-[95vw] max-h-[92vh] overflow-auto p-3"><div class="flex justify-end mb-2"><button onclick="indPrintFechar()" class="px-3 py-1 text-sm font-semibold text-slate-600 hover:text-slate-900"><i class="fa-solid fa-xmark mr-1"></i>Fechar</button></div><img src="${(todos.find(x => x.id === indArqVer) || {}).img || ''}" class="max-w-none"></div>` : ''}
+        </div>`;
+      }
+      const indArqRefaz = () => { if (indTela === 'arquivo') indRender(); };
+      window.indArqFiltro = function (m) { indArqMes = m || ''; indArqRefaz(); };
+      window.indPrintAbrir = function (id) { indArqVer = id; indArqRefaz(); };
+      window.indPrintFechar = function () { indArqVer = null; indArqRefaz(); };
+      window.indPrintBaixar = function (id) {
+        const x = indPrintsLer().find(p => p.id === id); if (!x || !x.img) return;
+        const a = document.createElement('a'); a.href = x.img; a.download = `Acuracidade ${String(x.ref || '').split('-').reverse().join('-')}.png`; document.body.appendChild(a); a.click(); a.remove();
+      };
+      window.indPrintCopiar = function (id) {
+        const x = indPrintsLer().find(p => p.id === id); if (!x) return;
+        const av = ok => { const b = $('ind-arq-aviso'); if (b) b.innerHTML = `<div class="border rounded-lg px-3 py-2 text-sm ${ok ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-rose-50 border-rose-300 text-rose-900'}">${ok ? '<i class="fa-solid fa-check mr-1"></i>Copiado: mensagem + imagem. É só colar (Ctrl+V) no Gmail.' : 'Não consegui copiar. Use "Baixar imagem".'}</div>`; };
+        try {
+          const html = `<div>${escHtml(x.frase || '')}</div><br><img src="${x.img}" width="${x.larg || 1600}" alt="Resumo Mensal De Acuracidade">`;
+          navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([x.frase || ''], { type: 'text/plain' }) })]).then(() => av(true), () => av(false));
+        } catch (e) { av(false); }
+      };
+      window.indPrintExcluir = function (id) {
+        const l = indPrintsLer(), x = l.find(p => p.id === id); if (!x) return;
+        if (!confirm(`Excluir o print do relatório de ${String(x.ref || '').split('-').reverse().join('/')}?\n\nEle sai do Armazenamento para todos e não dá para desfazer.`)) return;
+        indPrintsGravar(l.filter(p => p.id !== id));
+        try { tbxLog('Indicadores', 'Excluiu print guardado', 'Relatório de ' + String(x.ref || '').split('-').reverse().join('/')); } catch (e) {}
+        if (indArqVer === id) indArqVer = null;
+        indArqRefaz();
       };
       // Clicar no nome do depósito na tabela: abre a Visualização de Inventário já dentro desse depósito
       window.indAbrirDeposito = function (nome) {
@@ -8854,7 +8973,7 @@
       const BLOQ = ['amExcluir', 'dcExcluir', 'deleteColaborador', 'dpExcluir', 'lcExcluir', 'sgExcluir', 'removerProdutoCadastro', 'removerDesconsideracao', 'invApagarFeito', 'invApagarLinha', 'invApagarPosicao', 'invSisApagar',
         'rncExcluir', 'oriExcluir', 'excluirTreinamento', 'excluirGrupoTreinamento', 'excluirTreinamentoAplicado', 'resultadoAvaliacaoExcluir', 'cadRncExcluir', 'cadSetorExcluir', 'pesquisaExcluirFolheto', 'cancelarAgendamento',
         'colaboradorRemoverFoto', 'docFotosRemover', 'rncApFotoRemover', 'oriApFotoRemover', 'fotosAplicacaoRemover', 'removerInstanciaModulo',
-        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
+        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'indPrintExcluir', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
       const pode = () => { try { const u = window.usrSessao && usrSessao(); return !!u && u.login === DONO; } catch (e) { return false; } };
       window.tbxPodeApagar = pode;
       const CSS = 'html:not(.tbx-pode-apagar) :is(' + BLOQ.map(n => '[onclick*="' + n + '("]').join(',') + '){display:none !important}';
@@ -8886,12 +9005,12 @@
     // outra pessoa, é registrado na tela dela). Fica um registro por dia na nuvem: tbx_log_AAAA-MM-DD.
     (function () {
       const PREF = 'tbx_log_';
-      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
+      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
       const NOMES = { tbx_inventarios: 'Inventário', tbx_inventarios_removidos: 'Inventário (excluídos)', tbx_colaboradores: 'Colaboradores', tbx_depositos: 'Depósitos', tbx_setores: 'Setores',
         tbx_transportadoras: 'Transportadoras', tbx_produtos_historico: 'Cadastro de Produtos', tbx_segregados: 'Segregados', tbx_avarias: 'Avarias', tbx_admat: 'ADM.AT', tbx_movimentos: 'Controle de Inventário',
         tbx_movements: 'Movimentações', tbx_ajustes_saldo: 'Ajuste de saldo', tbx_inventory: 'Estoque', tbx_pp_contagens: 'Porta-palete', tbx_pp_sistema: 'Porta-palete (dados do sistema)', tbx_mural: 'Mural',
         tbx_usuarios: 'Usuários e permissões', tbx_deposito_acessos: 'Acesso a depósito', tbx_plat_magalu_envios: 'Full Magalu', tbx_plat_magalu_gsheet: 'Full Magalu (planilha)', tbx_faturas_base_v1: 'Faturas',
-        tbx_faturas_ress_v1: 'Faturas (ressalvas)', tbx_ind_manual: 'Indicador', tbx_ind_criterios: 'Indicador', tbx_ind_depositos: 'Indicador', tbx_ind_email_envios: 'Indicador (e-mail)',
+        tbx_faturas_ress_v1: 'Faturas (ressalvas)', tbx_ind_manual: 'Indicador', tbx_ind_criterios: 'Indicador', tbx_ind_depositos: 'Indicador', tbx_ind_email_envios: 'Indicador (e-mail)', tbx_ind_prints: 'Indicador (prints guardados)',
         tbx_diario_justificativas: 'Inventário diário (justificativa)', tbx_chp_estado: 'MP.CHP', INV_CHAPA_DB_V3_CLEAN: 'Treinamento' };
       const SUB = { treinamentos: 'Treinamentos', treinamentosAplicados: 'Aplicação de treinamento', avaliacoes: 'Avaliações', avaliacoesAplicadas: 'Avaliação aplicada', colaboradores: 'Gestão de Funcionários',
         rncs: 'R.N.C', rnc: 'R.N.C', orientacoes: 'Orientação', pops: 'POP', agendamentos: 'Agendamento de treinamento', setores: 'Cadastros (setores)', cargos: 'Cadastros (cargos)', rncCad: 'Cadastros da R.N.C',
