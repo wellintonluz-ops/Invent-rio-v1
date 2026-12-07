@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261204-180000">
+  <meta name="tbx-versao" content="20261207-100000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2453,7 +2453,10 @@
             return snapPronto;
           },
           // escuta um documento de trava só (a sessão do próprio login)
-          ouvirTrava(codigo, cb) { return fb.onSnapshot(refTrava(codigo), d => { if (d.metadata.hasPendingWrites) return; cb(d.exists() ? (d.data().lk || null) : null); }, () => {}); },
+          // (ignora o que vem do cache local: a trava gravada por transação não passa pelo cache, então ele pode ter a sessão ANTIGA)
+          ouvirTrava(codigo, cb) { return fb.onSnapshot(refTrava(codigo), d => { if (d.metadata.hasPendingWrites || d.metadata.fromCache) return; cb(d.exists() ? (d.data().lk || null) : null); }, () => {}); },
+          // lê a trava direto do servidor (transação sempre lê do servidor, nunca do cache)
+          lerTravaServidor(codigo) { return fb.runTransaction(db, async tx => { const s = await tx.get(refTrava(codigo)); return s.exists() ? (s.data().lk || null) : null; }); },
           // Histórico de Ações: cada registro é um documento próprio (não entra na sincronização das telas; só o relatório do ADM lê)
           async logGravar(lista) {
             if (fb.writeBatch) { const b = fb.writeBatch(db); lista.forEach(e => b.set(fb.doc(db, COL_PARTES, 'hist~' + e.ts + '~' + e.id), { hist: e })); await b.commit(); }
@@ -3114,9 +3117,19 @@
       setInterval(tick, 2000);
 
       // Aviso na hora (pela nuvem) quando outra tela pega este login.
-      window.tbxSessaoAoMudar = function (codigo, lk) {
+      // Antes de desconectar, confere no servidor: uma sessão antiga guardada no cache do navegador não pode derrubar quem acabou de entrar.
+      let conferindo = false;
+      window.tbxSessaoAoMudar = async function (codigo, lk) {
         if (!loginAtual || codigo !== cod(loginAtual) || estado !== 'ativo') return;
-        if (lk && lk.dono !== abaId) bloquear(lk);
+        if (!lk || lk.dono === abaId || conferindo) return;
+        const N = window.NUVEM;
+        if (!N || !N.adapter || !N.adapter.lerTravaServidor) return bloquear(lk);
+        conferindo = true;
+        try {
+          const atual = await N.adapter.lerTravaServidor(codigo);
+          if (estado === 'ativo' && loginAtual && codigo === cod(loginAtual) && atual && atual.dono && atual.dono !== abaId) bloquear(atual);
+        } catch (e) { ultimo = 0; /* sem conexão agora: a próxima renovação confere */ }
+        finally { conferindo = false; }
       };
       // Ao sair: libera o login para outra tela entrar sem aviso.
       window.tbxSessaoLiberar = async function () {
