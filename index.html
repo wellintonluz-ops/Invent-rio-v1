@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261207-151000">
+  <meta name="tbx-versao" content="20261207-153000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -12920,7 +12920,7 @@
       window.lidLiderTirar = function (t, l) { const cfg = lideres(); cfg[t] = (cfg[t] || []).filter(x => x !== l); lidGravar(cfg, 'Tirou líder do turno', `${t}º turno: ${l}`); };
 
       // ── Apresentações pendentes da Liderança: fica fixo no Mural do líder enquanto houver R.N.C/Orientação pendente no turno dele ──
-      // (o murilo.h vê de todos os turnos). Mesma regra da tela Apresentações: pendente = falta apresentar, presença ou foto.
+      // Só aparece para quem está cadastrado como líder do turno (o ADM não vê, a não ser que seja líder). Mesma regra da tela Apresentações: pendente = falta apresentar, presença ou foto.
       let lidPendCache = { raw: null, docs: [] };
       function lidPendDocs() {
         let raw = null; try { raw = localStorage.getItem('INV_CHAPA_DB_V3_CLEAN'); } catch (e) {}
@@ -12944,8 +12944,8 @@
       }
       function lidPendHtml() {
         const s = eu(); if (!s) return '';
-        const cfg = lideres(), adm = s.login === ADM_LOGIN;
-        const meus = TURNOS_LID.filter(([t]) => adm || (cfg[t] || []).includes(s.login));
+        const cfg = lideres();
+        const meus = TURNOS_LID.filter(([t]) => (cfg[t] || []).includes(s.login));
         if (!meus.length) return '';
         const docs = lidPendDocs().filter(x => meus.some(([t]) => t === x.t));
         if (!docs.length) return '';
@@ -12962,7 +12962,7 @@
                 <span class="w-full text-xs text-rose-800">Falta: ${x.falta.join(', ')}</span></li>`; }).join('')}</ul></div>`;
         }).join('');
         return `<div id="mural-lid-pend" class="bg-rose-50 border-2 border-rose-300 rounded-2xl px-5 md:px-6 py-4 mb-4">
-            <p class="text-base md:text-lg font-bold text-rose-900"><i class="fa-solid fa-thumbtack mr-2"></i>${adm ? 'ADM · ' : ''}Você tem ${docs.length} R.N.C/Orientação pendente${docs.length > 1 ? 's' : ''} de apresentação</p>
+            <p class="text-base md:text-lg font-bold text-rose-900"><i class="fa-solid fa-thumbtack mr-2"></i>Você tem ${docs.length} R.N.C/Orientação pendente${docs.length > 1 ? 's' : ''} de apresentação</p>
             <p class="text-xs text-rose-800">Este aviso fica aqui até tudo ser apresentado, com presença e foto registradas.</p>
             ${blocos}
           </div>`;
