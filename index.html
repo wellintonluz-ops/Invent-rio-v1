@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261207-100000">
+  <meta name="tbx-versao" content="20261207-103000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2292,7 +2292,23 @@
           N.estado[key] = { h: hash(texto), v }; definirBase(key, texto);
         };
         for (const key of todas) {
-          const local = localStorage.getItem(key), m = mapa.get(key), e = N.estado[key];
+          let local = localStorage.getItem(key);
+          // Conserto: telas que estavam abertas com a versão anterior (04/12) baixaram os dados já no formato novo e guardaram
+          // só a referência das fotos ("tbxblob:..."), sem a imagem. Aqui as fotos voltam da nuvem e a cópia deste navegador fica completa.
+          if (local && local.indexOf('tbxblob:') >= 0) {
+            try {
+              const cheio = await hidratar(local, adapter);
+              if (cheio !== local) {
+                const eAnt = N.estado[key], estavaIgual = !!eAnt && eAnt.h === hash(local);
+                N.aplicando++; try { localStorage.setItem(key, cheio); } finally { N.aplicando--; }
+                if (estavaIgual) N.estado[key] = { h: hash(cheio), v: eAnt.v };
+                if (N.base[key] === local) definirBase(key, cheio);
+                local = cheio; mudou = true;
+                console.info('nuvem: fotos restauradas em', key);
+              }
+            } catch (err) { console.warn('nuvem: não consegui restaurar as fotos de', key, err); }
+          }
+          const m = mapa.get(key), e = N.estado[key];
           const temLocal = local != null && local !== '';
           const pendente = e ? hash(local) !== e.h : temLocal;      // alteração feita aqui que ainda não subiu
           if (!m || m.apagado) {
