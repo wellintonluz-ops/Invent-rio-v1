@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261207-153000">
+  <meta name="tbx-versao" content="20261207-170000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -389,6 +389,11 @@
         <button onclick="switchTab('checklist-pp')" id="nav-checklist-pp" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
           <i class="fa-solid fa-clipboard-list w-5 h-5 mr-3 flex items-center justify-center text-slate-400"></i>
           <span class="sidebar-label">Checklist porta-palete</span>
+        </button>
+
+        <button onclick="switchTab('relato-div')" id="nav-relato-div" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
+          <i class="fa-solid fa-triangle-exclamation w-5 h-5 mr-3 flex items-center justify-center text-amber-400"></i>
+          <span class="sidebar-label">Relatar divergência</span>
         </button>
 
         <button onclick="switchTab('controle-inventario')" id="nav-controle-inventario" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
@@ -1783,6 +1788,7 @@
       <!-- SECTION: INVENTÁRIOS FEITOS (por dia, um botão por depósito) -->
       <section id="sec-inventarios-feitos" class="hidden"></section>
       <section id="sec-checklist-pp" class="hidden"></section>
+      <section id="sec-relato-div" class="hidden"></section>
 
       <!-- SECTION 3: OPÇÕES -->
       <section id="sec-opcoes" class="hidden">
@@ -2795,7 +2801,7 @@
       window.usrPode = function (tab) {
         const s = sessao();
         if (!s) return location.hash === '#nuvem-teste';
-        if (tab === 'depositos' || tab === 'checklist-pp' || ehAdm(s.login)) return true;   // Checklist porta-palete: todos
+        if (tab === 'depositos' || tab === 'checklist-pp' || tab === 'relato-div' || ehAdm(s.login)) return true;   // Checklist porta-palete e Relatar divergência: todos
         if (tab === 'usuarios') return false;
         const r = ler()[s.login], t = (r && r.telas) || {};
         if (tab === 'controle-inventario') return t['controle-inventario'] === true || t['inventarios-feitos'] === true;
@@ -4144,7 +4150,7 @@
       if (invTrava() && !invRestaurando) { invAviso(); return; }
       if (tabId === 'inventarios-feitos') { window.visAba = 'feitos'; tabId = 'controle-inventario'; }
       if (window.usrPode && !usrPode(tabId)) return;
-      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp'];
+      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp', 'relato-div'];
       const titles = {
         'depositos': 'Inventário',
         'controle-inventario': 'Visualização de Inventário',
@@ -4160,6 +4166,7 @@
         'usuarios': 'Usuários',
         'inventarios-feitos': 'Inventários feitos',
         'checklist-pp': 'Checklist porta-palete',
+        'relato-div': 'Relatar divergência',
         'inv-chp': 'Inventário CHP'
       };
 
@@ -4189,6 +4196,7 @@
       if (tabId === 'plataforma') platAbrir();
       if (tabId === 'usuarios') usrRender();
       if (tabId === 'checklist-pp' && window.ppckAbrir) ppckAbrir();
+      if (tabId === 'relato-div') relRender();
       if (tabId === 'inv-chp' && window.ichpAbrir) ichpAbrir();
       try { invAplicarTrava(); } catch (e) {}   // calculadora aparece também no Inventário CHP
     }
@@ -6967,16 +6975,19 @@
         linhas.forEach(l => feita(inv, l) ? nOk++ : nPend++);
         return { inv, todas: linhas };
       });
+      const relTodos = relLer(), relPend = relTodos.filter(r => r.status === 'pendente'), relFeitos = relTodos.filter(r => r.status !== 'pendente');
+      nPend += relPend.length; nOk += relFeitos.length;
+      const relBloco = relValHtml(cnValAba === 'pendente' ? relPend : relFeitos, cnValAba);
       const ativa = 'px-4 py-2 rounded-lg text-sm font-semibold bg-tbx-navy text-white', inativa = 'px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-slate-300 text-slate-600 hover:bg-slate-50';
       const bP = document.getElementById('cn-val-aba-pendente'), bV = document.getElementById('cn-val-aba-validada');
       bP.className = cnValAba === 'pendente' ? ativa : inativa; bP.innerText = `A validar (${nPend})`;
       bV.className = cnValAba === 'validada' ? ativa : inativa; bV.innerText = `Já validadas (${nOk})`;
       const mostrar = blocos.map(b => ({ inv: b.inv, linhas: b.todas.filter(l => feita(b.inv, l) === (cnValAba === 'validada')) })).filter(b => b.linhas.length);
-      if (!mostrar.length) {
+      if (!mostrar.length && !relBloco) {
         container.innerHTML = `<div class="bg-white rounded-xl border border-blue-100 p-8 text-center text-sm text-slate-400">${cnValAba === 'pendente' ? 'Nada para validar no momento.' : 'Nenhuma divergência validada ainda.'}</div>`;
         return;
       }
-      container.innerHTML = mostrar.map(({ inv, linhas }) => {
+      container.innerHTML = relBloco + mostrar.map(({ inv, linhas }) => {
         const dep = inv.deposito.nome;
         const tbodyId = `val-${inv.id}`;
         const entradaTxt = inv.dataFinal ? `${formatDateBR(inv.dataFinal)}<br><span class="text-slate-400">${formatHoraBR(inv.dataFinal)}</span>` : '-';
@@ -7029,6 +7040,141 @@
           </tr></thead><tbody class="divide-y divide-blue-50">${rows}</tbody></table></div></div>`;
       }).join('');
     }
+
+
+    // ── RELATAR DIVERGÊNCIA (todos os usuários): erro encontrado num depósito, fora do inventário ──
+    // Vai direto para a Validação de divergências (Controle de Inventário), com quem relatou, depósito origem/destino, SKU, quantidade e explicação.
+    // tbx_div_relatos = [{ id, em, login, nome, origem: { nome, codigo }, destino: { nome, codigo }, sku, qtd, texto, status: 'pendente'|'validada'|'recusada',
+    //                      decisao: { por, login, em, obs }, rncAguard, rnc: { id, numero } }]
+    const K_REL = 'tbx_div_relatos';
+    function relLer() { try { const v = JSON.parse(localStorage.getItem(K_REL) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+    const relGravar = l => localStorage.setItem(K_REL, JSON.stringify(l));
+    const relQuem = () => { try { const s = usrSessao(); return s ? { login: s.login || '', nome: s.nome || s.login || '' } : { login: '', nome: '' }; } catch (e) { return { login: '', nome: '' }; } };
+    const relDH = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+    const relDep = d => d ? `${d.nome || ''}${d.codigo ? ' (' + d.codigo + ')' : ''}` : '';
+    const relDeps = () => (Array.isArray(depositosCad) ? depositosCad : []).filter(d => d && d.sigla).map(d => ({ nome: d.nome || d.sigla, codigo: d.sigla })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const relSkus = () => { const st = new Set(); (produtosHistorico || []).forEach(p => { if (p && p.sku) st.add(String(p.sku).trim().toUpperCase()); }); return [...st].sort(); };
+    let relAviso = '';
+    function relRender() {
+      const sec = document.getElementById('sec-relato-div'); if (!sec) return;
+      const deps = relDeps(), eu = relQuem();
+      const opt = deps.map(d => `<option value="${escHtml(d.codigo)}">${escHtml(d.nome)} (${escHtml(d.codigo)})</option>`).join('');
+      const meus = relLer().filter(r => r.login === eu.login).sort((a, b) => (b.em || '').localeCompare(a.em || '')).slice(0, 30);
+      const stTag = r => r.status === 'validada' ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Validada</span>'
+        : r.status === 'recusada' ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">Recusada</span>'
+        : '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Em validação</span>';
+      sec.innerHTML = `<div class="max-w-3xl space-y-5">
+        <div class="bg-white rounded-xl border border-blue-100 shadow-sm p-5">
+          <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>Relatar divergência</h3>
+          <p class="text-xs text-slate-500 mt-1">Encontrou um erro num depósito (fora do inventário)? Preencha e envie: vai direto para a validação.</p>
+          ${relAviso}
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+            <label class="text-xs font-bold text-slate-600">Depósito origem *
+              <select id="rel-origem" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"><option value="">Escolha…</option>${opt}</select></label>
+            <label class="text-xs font-bold text-slate-600">Depósito destino *
+              <select id="rel-destino" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"><option value="">Escolha…</option>${opt}</select></label>
+            <label class="text-xs font-bold text-slate-600">SKU *
+              <input id="rel-sku" list="rel-skus" autocomplete="off" oninput="this.value = this.value.toUpperCase()" placeholder="Ex.: VAB0005-C" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono">
+              <datalist id="rel-skus">${relSkus().map(x => `<option value="${escHtml(x)}">`).join('')}</datalist></label>
+            <label class="text-xs font-bold text-slate-600">Quantidade *
+              <input id="rel-qtd" type="number" min="0" step="any" inputmode="decimal" placeholder="0" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></label>
+            <label class="text-xs font-bold text-slate-600 md:col-span-2">Explique o ocorrido *
+              <textarea id="rel-texto" rows="4" placeholder="O que aconteceu, onde estava, como percebeu…" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea></label>
+          </div>
+          <div class="flex justify-end mt-4">
+            <button onclick="relEnviar()" class="bg-tbx-red hover:bg-rose-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm"><i class="fa-solid fa-paper-plane mr-2"></i>Enviar divergência</button>
+          </div>
+        </div>
+        <div class="bg-white rounded-xl border border-blue-100 shadow-sm overflow-hidden">
+          <div class="px-5 py-3 border-b border-blue-50 text-sm font-bold text-slate-700">Meus relatos</div>
+          ${meus.length ? `<div class="divide-y divide-slate-100">${meus.map(r => `<div data-relato="${r.id}" class="px-5 py-3 text-sm">
+              <div class="flex flex-wrap items-center gap-2"><span class="font-mono font-bold text-slate-800">${escHtml(r.sku)}</span><span class="text-slate-600">${escHtml(String(r.qtd))} un.</span>
+                <span class="text-xs text-slate-500">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}</span><span class="ml-auto">${stTag(r)}</span></div>
+              <p class="text-xs text-slate-500 mt-1">${escHtml(relDH(r.em))} · ${escHtml(r.texto)}</p>
+              ${r.decisao && r.decisao.obs ? `<p class="text-xs mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Observação'}: ${escHtml(r.decisao.obs)} — ${escHtml(r.decisao.por || '')}</p>` : ''}
+            </div>`).join('')}</div>` : '<p class="px-5 py-6 text-sm text-slate-400 text-center">Você ainda não relatou nenhuma divergência.</p>'}
+        </div></div>`;
+      relAviso = '';
+    }
+    function relEnviar() {
+      const v = id => (document.getElementById(id).value || '').trim();
+      const deps = relDeps(), o = deps.find(d => d.codigo === v('rel-origem')), dd = deps.find(d => d.codigo === v('rel-destino'));
+      const sku = v('rel-sku').toUpperCase(), qtd = Number(String(v('rel-qtd')).replace(',', '.')), texto = v('rel-texto');
+      if (!o) { alert('Escolha o depósito de origem.'); return; }
+      if (!dd) { alert('Escolha o depósito de destino.'); return; }
+      if (!sku) { alert('Informe o SKU.'); return; }
+      if (!(qtd > 0)) { alert('Informe a quantidade (maior que zero).'); return; }
+      if (texto.length < 10) { alert('Explique o ocorrido (pelo menos 10 letras).'); return; }
+      if (!relSkus().includes(sku) && !confirm(`O SKU "${sku}" não está no cadastro de produtos. Enviar assim mesmo?`)) return;
+      if (!confirm(`Enviar esta divergência para a validação?\n\nSKU: ${sku}\nQuantidade: ${qtd}\nOrigem: ${relDep(o)}\nDestino: ${relDep(dd)}\n\n${texto}`)) return;
+      const eu = relQuem(), l = relLer();
+      const r = { id: 'rel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em: new Date().toISOString(), login: eu.login, nome: eu.nome, origem: o, destino: dd, sku, qtd, texto, status: 'pendente' };
+      l.push(r); relGravar(l);
+      try { tbxLog('Divergência relatada', 'Relatou divergência', `${sku} · ${qtd} un. · ${relDep(o)} → ${relDep(dd)}`); } catch (e) {}
+      relAviso = '<div class="mt-3 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-sm text-emerald-900"><i class="fa-solid fa-check mr-1"></i>Divergência enviada para a validação.</div>';
+      relRender();
+      try { if (typeof cnRenderValidacao === 'function') cnRenderValidacao(); } catch (e) {}
+    }
+    // bloco na tela de Validação
+    function relValHtml(lista, aba) {
+      if (!lista.length) return '';
+      lista = lista.slice().sort((a, b) => (b.em || '').localeCompare(a.em || ''));
+      const ag = r => { if (!r.rncAguard) return false; const p = rncAgLer().find(x => x.id === r.rncAguard); return !!(p && p.status === 'aguardando'); };
+      const rows = lista.map(r => {
+        const rncTag = r.rnc ? `<span class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-100 text-sky-800 mr-1">RNC ${escHtml(r.rnc.numero || '')}</span>`
+          : ag(r) ? '<span class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-800 mr-1 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : '';
+        const sit = r.status === 'validada' ? '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Validada</span>'
+          : r.status === 'recusada' ? '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">Recusada</span>'
+          : '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pendente</span>';
+        const acoes = r.status === 'pendente'
+          ? `${rncTag || `<button onclick="relAguardRnc('${r.id}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</button>`}<button onclick="relDecidir('${r.id}', 'validada')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 mr-1">Validar</button><button onclick="relDecidir('${r.id}', 'recusada')" class="px-2 py-1 rounded-lg text-xs font-semibold border border-rose-300 text-rose-700 hover:bg-rose-50">Recusar</button>`
+          : `${rncTag}<button onclick="relDesfazer('${r.id}')" class="text-xs text-rose-600 hover:underline mr-2">Desfazer</button><button onclick="relExcluir('${r.id}')" title="Excluir o relato" class="text-xs text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button>`;
+        return `<tr data-relato="${r.id}" class="hover:bg-orange-50/40 align-top">
+          <td class="py-2 px-3 font-mono font-semibold text-slate-800">${escHtml(r.sku)}</td>
+          <td class="py-2 px-3 text-center font-bold">${escHtml(String(r.qtd))}</td>
+          <td class="py-2 px-3 text-xs whitespace-nowrap"><span class="font-semibold text-slate-700">${escHtml(relDep(r.origem))}</span><br><i class="fa-solid fa-arrow-down text-slate-400 mx-1"></i><span class="font-semibold text-slate-700">${escHtml(relDep(r.destino))}</span></td>
+          <td class="py-2 px-3 text-xs text-slate-700 max-w-[340px]">${escHtml(r.texto)}${r.decisao && r.decisao.obs ? `<div class="mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Obs.'}: ${escHtml(r.decisao.obs)}</div>` : ''}</td>
+          <td class="py-2 px-3 text-xs whitespace-nowrap">${escHtml(r.nome || r.login || '')}<br><span class="text-slate-400">${escHtml(relDH(r.em))}</span></td>
+          <td class="py-2 px-3 text-center">${sit}${r.decisao ? `<div class="text-[11px] text-slate-400 mt-1">${escHtml(r.decisao.por || '')} · ${escHtml(relDH(r.decisao.em))}</div>` : ''}</td>
+          <td class="py-2 px-3 text-center whitespace-nowrap">${acoes}</td></tr>`;
+      }).join('');
+      return `<div id="rel-val" class="bg-white rounded-xl border-2 border-orange-300 shadow-sm overflow-hidden">
+        <div class="px-5 py-3 border-b border-orange-200 bg-orange-50 text-sm font-bold text-orange-900"><i class="fa-solid fa-triangle-exclamation mr-2"></i>Divergências relatadas (erros encontrados nos depósitos, fora do inventário) — ${lista.length}</div>
+        <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-orange-50/50 border-b border-orange-100 text-xs font-semibold uppercase text-slate-500"><tr>
+          <th class="py-2.5 px-3 text-left">Produto</th><th class="py-2.5 px-3 text-center">Qtd</th><th class="py-2.5 px-3 text-left">Origem → destino</th><th class="py-2.5 px-3 text-left">O que aconteceu</th><th class="py-2.5 px-3 text-left">Relatado por</th><th class="py-2.5 px-3 text-center">Situação</th><th class="py-2.5 px-3 text-center">Decisão</th>
+        </tr></thead><tbody class="divide-y divide-orange-100">${rows}</tbody></table></div></div>`;
+    }
+    function relMudar(id, fn) { const l = relLer(), r = l.find(x => x.id === id); if (!r) return null; fn(r); relGravar(l); cnRenderValidacao(); return r; }
+    function relDecidir(id, status) {
+      const r0 = relLer().find(x => x.id === id); if (!r0) return;
+      let obs = '';
+      if (status === 'recusada') { obs = prompt(`Recusar a divergência relatada (${r0.sku}, ${r0.qtd} un.)?\n\nEscreva o motivo da recusa:`, ''); if (obs == null) return; obs = obs.trim(); if (obs.length < 3) { alert('Escreva o motivo da recusa.'); return; } }
+      else { obs = prompt(`Validar a divergência relatada (${r0.sku}, ${r0.qtd} un., ${relDep(r0.origem)} → ${relDep(r0.destino)})?\n\nObservação (opcional):`, ''); if (obs == null) return; obs = obs.trim(); }
+      const eu = relQuem();
+      relMudar(id, r => { r.status = status; r.decisao = { por: eu.nome, login: eu.login, em: new Date().toISOString(), obs }; });
+      try { tbxLog('Divergência relatada', status === 'validada' ? 'Validou divergência relatada' : 'Recusou divergência relatada', `${r0.sku} · ${r0.qtd} un. · relatada por ${r0.nome || r0.login}${obs ? ' · ' + obs : ''}`); } catch (e) {}
+    }
+    function relDesfazer(id) {
+      const r0 = relLer().find(x => x.id === id); if (!r0) return;
+      if (!confirm(`Voltar a divergência relatada (${r0.sku}) para "A validar"?`)) return;
+      relMudar(id, r => { r.status = 'pendente'; delete r.decisao; });
+      try { tbxLog('Divergência relatada', 'Voltou para a validação', `${r0.sku} · ${r0.qtd} un.`); } catch (e) {}
+    }
+    function relExcluir(id) {
+      const r0 = relLer().find(x => x.id === id); if (!r0) return;
+      if (!confirm(`Excluir a divergência relatada (${r0.sku}, ${r0.qtd} un.)? Não dá para desfazer.`)) return;
+      relGravar(relLer().filter(x => x.id !== id)); cnRenderValidacao();
+      try { tbxLog('Divergência relatada', 'Excluiu divergência relatada', `${r0.sku} · ${r0.qtd} un.`); } catch (e) {}
+    }
+    function relAguardRnc(id) {
+      const r0 = relLer().find(x => x.id === id); if (!r0) return;
+      if (!confirm(`Colocar como AGUARDANDO R.N.C?\n\n${r0.sku}: ${r0.qtd} un. (${relDep(r0.origem)} → ${relDep(r0.destino)})\n\nA RNC fica pendente na tela de R.N.C (Treinamento) com o relato já explicado.`)) return;
+      const agId = window.tbxRncAguardCriar({ tipo: 'relato', titulo: `Divergência relatada — ${r0.sku} (${relDep(r0.origem)} → ${relDep(r0.destino)})`,
+        texto: `Divergência relatada por ${r0.nome || r0.login} em ${relDH(r0.em)}:\n• ${r0.sku}: ${r0.qtd} un.\n• Depósito origem: ${relDep(r0.origem)}\n• Depósito destino: ${relDep(r0.destino)}\n\n${r0.texto}`,
+        sku: r0.sku, origem: relDep(r0.origem), responsavel: r0.nome || r0.login, alvo: { relatoId: id } });
+      relMudar(id, r => { r.rncAguard = agId; });
+    }
+    window.relRncFeita = function (id, rnc) { relMudar(id, r => { r.rnc = { id: rnc.id, numero: rnc.numero }; delete r.rncAguard; }); };
 
     // Botão com o nome do depósito: abre a Visualização de Inventário daquele depósito.
     function cnIrParaDeposito(nome) {
@@ -7167,6 +7313,7 @@
         if (inv) { (p.alvo.skus || []).forEach(s2 => { inv.rncs = Object.assign({}, inv.rncs, { [s2]: { id: r.id, numero: r.numero, data: r.data || '', em: new Date().toISOString() } }); if (inv.rncAguard) delete inv.rncAguard[s2]; }); localStorage.setItem('tbx_inventarios', JSON.stringify(inventarios)); }
       }
       if (p.tipo === 'checklist' && p.alvo && window.ppckDocSalvo) ppckDocSalvo({ tipo: 'rnc', itens: p.alvo.itens }, r, true);
+      if (p.tipo === 'relato' && p.alvo && window.relRncFeita) relRncFeita(p.alvo.relatoId, r);
       try { tbxLog('R.N.C', 'Criou a R.N.C que estava aguardando', `N°${r.numero} — ${p.titulo || ''}` + (nm ? ` · ${nm} movimento(s) ligado(s)` : '')); } catch (e) {}
       try { if (typeof cnRenderValidacao === 'function') cnRenderValidacao(); if (typeof cnRenderManual === 'function') cnRenderManual(); } catch (e) {}
     };
@@ -9062,7 +9209,7 @@
       const BLOQ = ['amExcluir', 'dcExcluir', 'deleteColaborador', 'dpExcluir', 'lcExcluir', 'sgExcluir', 'removerProdutoCadastro', 'removerDesconsideracao', 'invApagarFeito', 'invApagarLinha', 'invApagarPosicao', 'invSisApagar',
         'rncExcluir', 'oriExcluir', 'excluirTreinamento', 'excluirGrupoTreinamento', 'excluirTreinamentoAplicado', 'resultadoAvaliacaoExcluir', 'cadRncExcluir', 'cadSetorExcluir', 'pesquisaExcluirFolheto', 'cancelarAgendamento',
         'colaboradorRemoverFoto', 'docFotosRemover', 'rncApFotoRemover', 'oriApFotoRemover', 'fotosAplicacaoRemover', 'removerInstanciaModulo',
-        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'indPrintExcluir', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
+        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'indPrintExcluir', 'relExcluir', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
       const pode = () => { try { const u = window.usrSessao && usrSessao(); return !!u && u.login === DONO; } catch (e) { return false; } };
       window.tbxPodeApagar = pode;
       const CSS = 'html:not(.tbx-pode-apagar) :is(' + BLOQ.map(n => '[onclick*="' + n + '("]').join(',') + '){display:none !important}';
@@ -9094,12 +9241,12 @@
     // outra pessoa, é registrado na tela dela). Fica um registro por dia na nuvem: tbx_log_AAAA-MM-DD.
     (function () {
       const PREF = 'tbx_log_';
-      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
+      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
       const NOMES = { tbx_inventarios: 'Inventário', tbx_inventarios_removidos: 'Inventário (excluídos)', tbx_colaboradores: 'Colaboradores', tbx_depositos: 'Depósitos', tbx_setores: 'Setores',
         tbx_transportadoras: 'Transportadoras', tbx_produtos_historico: 'Cadastro de Produtos', tbx_segregados: 'Segregados', tbx_avarias: 'Avarias', tbx_admat: 'ADM.AT', tbx_movimentos: 'Controle de Inventário',
         tbx_movements: 'Movimentações', tbx_ajustes_saldo: 'Ajuste de saldo', tbx_inventory: 'Estoque', tbx_pp_contagens: 'Porta-palete', tbx_pp_sistema: 'Porta-palete (dados do sistema)', tbx_mural: 'Mural',
         tbx_usuarios: 'Usuários e permissões', tbx_deposito_acessos: 'Acesso a depósito', tbx_plat_magalu_envios: 'Full Magalu', tbx_plat_magalu_gsheet: 'Full Magalu (planilha)', tbx_faturas_base_v1: 'Faturas',
-        tbx_faturas_ress_v1: 'Faturas (ressalvas)', tbx_ind_manual: 'Indicador', tbx_ind_criterios: 'Indicador', tbx_ind_depositos: 'Indicador', tbx_ind_email_envios: 'Indicador (e-mail)', tbx_ind_prints: 'Indicador (prints guardados)',
+        tbx_faturas_ress_v1: 'Faturas (ressalvas)', tbx_ind_manual: 'Indicador', tbx_ind_criterios: 'Indicador', tbx_ind_depositos: 'Indicador', tbx_ind_email_envios: 'Indicador (e-mail)', tbx_ind_prints: 'Indicador (prints guardados)', tbx_div_relatos: 'Divergências relatadas',
         tbx_diario_justificativas: 'Inventário diário (justificativa)', tbx_chp_estado: 'MP.CHP', INV_CHAPA_DB_V3_CLEAN: 'Treinamento' };
       const SUB = { treinamentos: 'Treinamentos', treinamentosAplicados: 'Aplicação de treinamento', avaliacoes: 'Avaliações', avaliacoesAplicadas: 'Avaliação aplicada', colaboradores: 'Gestão de Funcionários',
         rncs: 'R.N.C', rnc: 'R.N.C', orientacoes: 'Orientação', pops: 'POP', agendamentos: 'Agendamento de treinamento', setores: 'Cadastros (setores)', cargos: 'Cadastros (cargos)', rncCad: 'Cadastros da R.N.C',
