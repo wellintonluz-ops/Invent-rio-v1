@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261207-120000">
+  <meta name="tbx-versao" content="20261207-123000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2021,6 +2021,21 @@
       </section>
 
     </main>
+  </div>
+
+  <!-- Justificativa do NC (não contado): obrigatória, menos para o murilo.h -->
+  <div id="nc-just" class="hidden fixed inset-0 z-[165] bg-slate-900/60 items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-5">
+      <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-circle-minus text-slate-500 mr-1"></i> Não contado (NC)</h3>
+      <p id="nc-just-sku" class="text-sm text-slate-600 mt-1"></p>
+      <label class="block text-xs font-bold text-slate-600 mt-3">Por que este item não foi contado? <span id="nc-just-obrig" class="text-rose-600">*</span></label>
+      <textarea id="nc-just-texto" rows="3" oninput="ncJustMudou()" onkeydown="if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); ncJustConfirmar(); }" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-tbx-navy" placeholder="Ex.: produto no alto da estrutura, sem empilhadeira disponível"></textarea>
+      <p id="nc-just-adm" class="hidden text-[11px] text-slate-500 mt-1">ADM: a justificativa é opcional para você.</p>
+      <div class="flex gap-2 mt-4">
+        <button onclick="ncJustFechar()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-lg text-sm font-semibold">Cancelar</button>
+        <button id="nc-just-ok" onclick="ncJustConfirmar()" disabled class="flex-1 bg-tbx-navy hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed">Marcar como NC</button>
+      </div>
+    </div>
   </div>
 
   <!-- Portão do inventário: Enviar inventário / Sair sem enviar (aviso + digitar "sair sem salvar") / Voltar à contagem -->
@@ -5837,7 +5852,7 @@
       if (existente) {
         // Se o item já tinha sido marcado como "não contado", uma contagem normal substitui essa marca.
         existente.quantidade = existente.naoContado ? qtd : existente.quantidade + qtd;
-        existente.naoContado = false;
+        existente.naoContado = false; delete existente.ncJust;
         existente.hora = agora;
         existente.vezes = (existente.vezes || 1) + 1;
       } else {
@@ -5848,20 +5863,54 @@
       cancelarSelecaoSku();
     }
 
+
+    // ---- NC (não contado): justificativa obrigatória (só o murilo.h pode deixar em branco) ----
+    let ncJustCb = null;
+    const ncSouAdm = () => { try { return !!(window.tbxPodeApagar && tbxPodeApagar()); } catch (e) { return false; } };
+    const NC_MIN = 5;
+    function ncPedirJust(sku, cb) {
+      ncJustCb = cb;
+      const adm = ncSouAdm();
+      document.getElementById('nc-just-sku').innerHTML = `SKU <b class="font-mono">${escHtml(sku)}</b>`;
+      document.getElementById('nc-just-texto').value = '';
+      document.getElementById('nc-just-obrig').classList.toggle('hidden', adm);
+      document.getElementById('nc-just-adm').classList.toggle('hidden', !adm);
+      const m = document.getElementById('nc-just'); m.classList.remove('hidden'); m.classList.add('flex');
+      ncJustMudou();
+      setTimeout(() => { try { document.getElementById('nc-just-texto').focus(); } catch (e) {} }, 50);
+    }
+    function ncJustMudou() {
+      const t = document.getElementById('nc-just-texto').value.trim();
+      document.getElementById('nc-just-ok').disabled = !ncSouAdm() && t.length < NC_MIN;
+    }
+    function ncJustFechar() { const m = document.getElementById('nc-just'); m.classList.add('hidden'); m.classList.remove('flex'); ncJustCb = null; }
+    function ncJustConfirmar() {
+      const t = document.getElementById('nc-just-texto').value.trim();
+      if (!ncSouAdm() && t.length < NC_MIN) return;
+      const cb = ncJustCb; ncJustFechar();
+      let u = null; try { u = window.usrSessao && usrSessao(); } catch (e) {}
+      if (cb) cb({ texto: t, por: (u && (u.nome || u.login)) || '', login: (u && u.login) || '', em: new Date().toISOString() });
+    }
+    const ncJustHtml = j => j && j.texto ? `<span class="block text-[10px] font-normal not-italic text-slate-500 mt-0.5 max-w-[220px] mx-auto leading-tight" title="${escHtml(j.texto)}${j.por ? ' — ' + escHtml(j.por) : ''}">“${escHtml(j.texto)}”</span>` : '';
+
     function registrarItemNaoContado() {
       if (!contagemSkuSelecionado || !inventarioAtual) return;
-
-      const agora = new Date().toISOString();
-      const existente = inventarioAtual.contagemFisica.find(c => c.produto === contagemSkuSelecionado);
-      if (existente) {
-        existente.naoContado = true;
-        existente.hora = agora;
-      } else {
-        inventarioAtual.contagemFisica.push({ produto: contagemSkuSelecionado, quantidade: null, hora: agora, vezes: 1, naoContado: true });
-      }
-
-      renderContagemLista();
-      cancelarSelecaoSku();
+      const sku = contagemSkuSelecionado;
+      ncPedirJust(sku, just => {
+        if (!inventarioAtual) return;
+        const agora = new Date().toISOString();
+        const existente = inventarioAtual.contagemFisica.find(c => c.produto === sku);
+        if (existente) {
+          existente.naoContado = true;
+          existente.hora = agora;
+          existente.ncJust = just;
+        } else {
+          inventarioAtual.contagemFisica.push({ produto: sku, quantidade: null, hora: agora, vezes: 1, naoContado: true, ncJust: just });
+        }
+        renderContagemLista();
+        cancelarSelecaoSku();
+        try { invSalvarAndamento(); } catch (e) {}
+      });
     }
 
     function renderContagemLista() {
@@ -5897,7 +5946,7 @@
         </tr>` : `
         <tr class="${item.naoContado ? 'bg-slate-50' : 'hover:bg-blue-50/50'}" data-cont-linha="${i}">
           <td class="py-2.5 px-4 font-mono font-semibold text-slate-800">${item.produto}</td>
-          <td class="py-2.5 px-4 text-center font-bold ${item.naoContado ? 'text-slate-400 font-normal italic' : ''}">${item.naoContado ? 'Não Contado' : item.quantidade}${item.corrigidoDe !== undefined ? `<span class="block text-[10px] font-normal text-amber-700" title="Quantidade corrigida">corrigido (era ${item.corrigidoDe === null ? 'não contado' : item.corrigidoDe})</span>` : ''}</td>
+          <td class="py-2.5 px-4 text-center font-bold ${item.naoContado ? 'text-slate-400 font-normal italic' : ''}">${item.naoContado ? 'Não Contado' + ncJustHtml(item.ncJust) : item.quantidade}${item.corrigidoDe !== undefined ? `<span class="block text-[10px] font-normal text-amber-700" title="Quantidade corrigida">corrigido (era ${item.corrigidoDe === null ? 'não contado' : item.corrigidoDe})</span>` : ''}</td>
           <td class="py-2.5 px-4 text-center whitespace-nowrap">
             <button onclick="editarContagemItem(${i})" data-cont-editar="${i}" title="Corrigir a quantidade" class="text-slate-400 hover:text-blue-600 p-1.5 transition-colors"><i class="fa-solid fa-pen"></i></button>
             <button onclick="removerContagemItem(${i})" data-cont-apagar="${i}" title="Apagar este SKU da contagem" class="text-slate-400 hover:text-tbx-red p-1.5 transition-colors"><i class="fa-solid fa-trash-can"></i></button>
@@ -5949,7 +5998,7 @@
       const antes = contagemQtdTxt(it);
       if (!(it.naoContado || it.quantidade == null) && it.quantidade === qtd) { cancelarEdicaoContagem(); return; }
       if (it.corrigidoDe === undefined) it.corrigidoDe = it.naoContado ? null : it.quantidade;
-      it.quantidade = qtd; it.naoContado = false; it.corrigidoEm = new Date().toISOString();
+      it.quantidade = qtd; it.naoContado = false; delete it.ncJust; it.corrigidoEm = new Date().toISOString();
       contagemEditandoIdx = null;
       try { if (window.tbxLog) tbxLog('Inventário', 'Corrigiu quantidade na contagem', `${contagemDep()} · ${it.produto}: ${antes} → ${qtd} un.`); } catch (e) {}
       renderContagemLista();
@@ -6581,8 +6630,9 @@
           <td class="py-2 px-3 font-semibold ${cadastrado ? 'text-slate-800' : 'text-tbx-red'}">${escHtml(row.produto)}</td>
           <td class="py-2 px-3 font-bold text-emerald-700">${escHtml(row.disponivel)}</td>
           <td class="py-2 px-3 text-center">
+            ${row.naoContado ? ncJustHtml(row.ncJust) : ''}
             <div class="flex items-center justify-center gap-2">
-              <button onclick="toggleNaoContadoSistema(${i})" title="Existe, mas não foi contado" class="text-xs font-semibold px-2 py-1 rounded transition-colors ${row.naoContado ? 'bg-slate-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}">NC</button>
+              <button onclick="toggleNaoContadoSistema(${i})" title="${row.naoContado ? 'Clique para desmarcar o NC' + (row.ncJust && row.ncJust.texto ? '. Justificativa: ' + escHtml(row.ncJust.texto) : '') : 'Existe, mas não foi contado (pede justificativa)'}" class="text-xs font-semibold px-2 py-1 rounded transition-colors ${row.naoContado ? 'bg-slate-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}">NC</button>
               ${ehAdminLogado() ? `<button onclick="deleteSistemaRow(${i})" title="Remover linha (ADM)" class="text-slate-400 hover:text-tbx-red p-1 transition-colors">
                 <i class="fa-solid fa-trash-can"></i>
               </button>` : ''}
@@ -6602,9 +6652,13 @@
     }
 
     function toggleNaoContadoSistema(index) {
-      if (!sistemaData[index]) return;
-      sistemaData[index].naoContado = !sistemaData[index].naoContado;
-      renderSistemaTable();
+      const row = sistemaData[index]; if (!row) return;
+      if (row.naoContado) { row.naoContado = false; delete row.ncJust; renderSistemaTable(); return; }
+      ncPedirJust(row.produto, just => {
+        if (sistemaData[index] !== row) return;
+        row.naoContado = true; row.ncJust = just;
+        renderSistemaTable();
+      });
     }
 
     function deleteSistemaRow(index) {
@@ -8401,6 +8455,7 @@
         if (!sistemaPorSku[sku]) sistemaPorSku[sku] = { qtd: 0, naoContado: false };
         sistemaPorSku[sku].qtd += parseCustoMedio(row.disponivel);
         sistemaPorSku[sku].naoContado = sistemaPorSku[sku].naoContado || !!row.naoContado;
+        if (row.naoContado && row.ncJust && !sistemaPorSku[sku].ncJust) sistemaPorSku[sku].ncJust = row.ncJust;
       });
 
       const historico = {};
@@ -8414,6 +8469,7 @@
           info.quantidade += Number(item.quantidade) || 0;
           info.vezes += (item.vezes || 1);
           info.naoContado = info.naoContado || !!item.naoContado;
+          if (item.naoContado && item.ncJust) info.ncJust = item.ncJust;
           if (item.hora && (!info.hora || item.hora > info.hora)) info.hora = item.hora;
         });
 
@@ -8438,7 +8494,8 @@
             presente: !!info,
             quantidade: info ? info.quantidade : 0,
             vezes: info ? info.vezes : 0,
-            naoContado: !!(info && info.naoContado)
+            naoContado: !!(info && info.naoContado),
+            ncJust: (info && info.ncJust) || null
           });
         });
       });
@@ -8526,7 +8583,8 @@
           // Divergência desconsiderada (com justificativa): continua "divergente" na tela, mas conta como OK
           // e não penaliza o depósito.
           desconsiderada: status === 'divergente' && desconsideradas && desconsideradas[sku] ? desconsideradas[sku] : null,
-          contaComoOk: status === 'ok' || !!(status === 'divergente' && desconsideradas && desconsideradas[sku])
+          contaComoOk: status === 'ok' || !!(status === 'divergente' && desconsideradas && desconsideradas[sku]),
+          ncJust: status === 'nao-contado' ? ((ultima && ultima.ncJust) || (sistemaInfo && sistemaInfo.ncJust) || null) : null
         };
       });
     }
@@ -8539,7 +8597,7 @@
     // (clicável para ver a justificativa). Divergência normal em tela pós-inventário: botão para desconsiderar.
     function htmlBadgeStatus(l, tbodyId, permitirClassificar) {
       if (l.invalidado) return `<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 whitespace-nowrap">Não validado pelo principal</span>`;
-      if (l.status === 'nao-contado') return `<span class="px-2 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-600">Não Contado</span>`;
+      if (l.status === 'nao-contado') return `<span class="px-2 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-600"${l.ncJust && l.ncJust.texto ? ` title="${escHtml(l.ncJust.texto)}${l.ncJust.por ? ' — ' + escHtml(l.ncJust.por) : ''}"` : ''}>Não Contado</span>${ncJustHtml(l.ncJust)}`;
       if (l.status === 'ok') return `<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">OK</span>`;
       const skuAttr = l.sku.replace(/'/g, "\\'");
       if (l.desconsiderada) {
