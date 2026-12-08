@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261207-171500">
+  <meta name="tbx-versao" content="20261208-153000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4257,6 +4257,8 @@
         }
         posMarca(i);
       };
+      window.ppckPosicoes = () => posicoes();
+      window.ppckPosSugestoes = t => posSugestoes(t);
       window.ppckPosEscolher = function (i, p) {
         const it = S.draft && S.draft.itens[i]; if (!it) return;
         it.posicao = p; it.posTxt = p;
@@ -7051,10 +7053,47 @@
     const relGravar = l => localStorage.setItem(K_REL, JSON.stringify(l));
     const relQuem = () => { try { const s = usrSessao(); return s ? { login: s.login || '', nome: s.nome || s.login || '' } : { login: '', nome: '' }; } catch (e) { return { login: '', nome: '' }; } };
     const relDH = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
-    const relDep = d => d ? `${d.nome || ''}${d.codigo ? ' (' + d.codigo + ')' : ''}` : '';
-    const relDeps = () => (Array.isArray(depositosCad) ? depositosCad : []).filter(d => d && d.sigla).map(d => ({ nome: d.nome || d.sigla, codigo: d.sigla })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const relDep = d => d && (d.nome || d.codigo) ? `${d.nome || ''}${d.codigo ? ' (' + d.codigo + ')' : ''}${d.posicao ? ' · posição ' + d.posicao : ''}` : '—';
+    const relDeps = () => (Array.isArray(depositosCad) ? depositosCad : []).filter(d => d && d.sigla).map(d => ({ nome: d.nome || d.sigla, codigo: d.sigla, pp: !!d.portaPalete || /^PP$/i.test(d.sigla) })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     const relSkus = () => { const st = new Set(); (produtosHistorico || []).forEach(p => { if (p && p.sku) st.add(String(p.sku).trim().toUpperCase()); }); return [...st].sort(); };
+    const relInvatTxt = x => x && x.acao ? `${x.acao === 'retirada' ? 'Retirada do INV.AT' : 'Colocação no INV.AT'} · saldo ${x.saldo === 'sistema' ? 'do sistema' : 'físico'}` : '';
     let relAviso = '';
+    // posição do porta-palete: digita e escolhe na lista (a mesma do Checklist porta-palete)
+    const relPosLista = () => (window.ppckPosicoes ? ppckPosicoes() : new Set());
+    function relPosBloco(lado) {
+      const sel = document.getElementById('rel-' + lado), box = document.getElementById('rel-' + lado + '-pos-box');
+      if (!sel || !box) return;
+      const d = relDeps().find(x => x.codigo === sel.value);
+      box.classList.toggle('hidden', !(d && d.pp));
+      if (!(d && d.pp)) { const inp = document.getElementById('rel-' + lado + '-pos'); if (inp) inp.value = ''; relPosMarca(lado); }
+    }
+    function relPosMarca(lado) {
+      const inp = document.getElementById('rel-' + lado + '-pos'), el = document.getElementById('rel-' + lado + '-pos-ok'); if (!inp || !el) return;
+      const v = inp.value.trim().toUpperCase();
+      el.innerHTML = relPosLista().has(v) ? '<span class="text-emerald-700"><i class="fa-solid fa-circle-check mr-1"></i>Posição válida</span>'
+        : (v ? '<span class="text-rose-600"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Escolha a posição na lista</span>' : '<span class="text-slate-400">Digite parte da posição (ex.: 01.02 ou BO) e escolha na lista</span>');
+    }
+    function relPosDigitar(lado, el) {
+      el.value = el.value.toUpperCase();
+      const v = el.value.trim(), ok = relPosLista().has(v), box = document.getElementById('rel-' + lado + '-sug');
+      const l = ok || !window.ppckPosSugestoes ? [] : ppckPosSugestoes(v);
+      box.innerHTML = l.length ? l.map(p => `<button type="button" onmousedown="event.preventDefault(); relPosEscolher('${lado}', '${p}')" class="block w-full text-left px-3 py-2 font-mono text-sm hover:bg-indigo-50">${p}</button>`).join('')
+        : (v && !ok ? '<div class="px-3 py-2 text-xs text-rose-600">Nenhuma posição com esse início.</div>' : '');
+      box.classList.toggle('hidden', !box.innerHTML);
+      relPosMarca(lado);
+    }
+    function relPosEscolher(lado, p) {
+      const inp = document.getElementById('rel-' + lado + '-pos'); if (inp) inp.value = p;
+      const box = document.getElementById('rel-' + lado + '-sug'); if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
+      relPosMarca(lado);
+    }
+    function relInvatMudou() {
+      const v = (document.querySelector('input[name="rel-invat"]:checked') || {}).value || '';
+      const box = document.getElementById('rel-invat-saldo');
+      box.classList.toggle('hidden', !v);
+      document.getElementById('rel-invat-saldo-tit').innerText = v === 'retirada' ? 'A retirada é no saldo:' : 'A colocação é no saldo:';
+      if (!v) document.querySelectorAll('input[name="rel-invat-saldo"]').forEach(x => { x.checked = false; });
+    }
     function relRender() {
       const sec = document.getElementById('sec-relato-div'); if (!sec) return;
       const deps = relDeps(), eu = relQuem();
@@ -7063,54 +7102,87 @@
       const stTag = r => r.status === 'validada' ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Validada</span>'
         : r.status === 'recusada' ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">Recusada</span>'
         : '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Em validação</span>';
+      const ladoHtml = (lado, titulo, ajuda) => `<div>
+            <label class="text-xs font-bold text-slate-600">${titulo} <span class="font-normal text-slate-400">(opcional)</span>
+              <select id="rel-${lado}" onchange="relPosBloco('${lado}')" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"><option value="">${ajuda}</option>${opt}</select></label>
+            <div id="rel-${lado}-pos-box" class="hidden mt-2 relative">
+              <label class="text-xs font-bold text-slate-600">Posição no porta-palete *
+                <input id="rel-${lado}-pos" autocomplete="off" oninput="relPosDigitar('${lado}', this)" onblur="setTimeout(() => { const b = document.getElementById('rel-${lado}-sug'); if (b) b.classList.add('hidden'); }, 150)" placeholder="Ex.: PP01.02.03.A" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></label>
+              <div id="rel-${lado}-sug" class="hidden absolute z-20 left-0 right-0 bg-white border border-slate-200 rounded-lg shadow-lg max-h-56 overflow-y-auto"></div>
+              <p id="rel-${lado}-pos-ok" class="text-[11px] mt-1"></p>
+            </div></div>`;
       sec.innerHTML = `<div class="max-w-3xl space-y-5">
         <div class="bg-white rounded-xl border border-blue-100 shadow-sm p-5">
           <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>Relatar divergência</h3>
-          <p class="text-xs text-slate-500 mt-1">Encontrou um erro num depósito (fora do inventário)? Preencha e envie: vai direto para a validação.</p>
+          <p class="text-xs text-slate-500 mt-1">Encontrou um erro num depósito, fora do inventário? Conte aqui o que aconteceu: vai direto para a validação.</p>
           ${relAviso}
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-            <label class="text-xs font-bold text-slate-600">Depósito origem *
-              <select id="rel-origem" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"><option value="">Escolha…</option>${opt}</select></label>
-            <label class="text-xs font-bold text-slate-600">Depósito destino *
-              <select id="rel-destino" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"><option value="">Escolha…</option>${opt}</select></label>
-            <label class="text-xs font-bold text-slate-600">SKU *
+            ${ladoHtml('origem', 'De onde o produto saiu', 'Não se aplica / não sei')}
+            ${ladoHtml('destino', 'Para onde o produto foi', 'Não se aplica / não sei')}
+            <label class="text-xs font-bold text-slate-600">Produto (SKU) *
               <input id="rel-sku" list="rel-skus" autocomplete="off" oninput="this.value = this.value.toUpperCase()" placeholder="Ex.: VAB0005-C" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono">
               <datalist id="rel-skus">${relSkus().map(x => `<option value="${escHtml(x)}">`).join('')}</datalist></label>
             <label class="text-xs font-bold text-slate-600">Quantidade *
               <input id="rel-qtd" type="number" min="0" step="any" inputmode="decimal" placeholder="0" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></label>
-            <label class="text-xs font-bold text-slate-600 md:col-span-2">Explique o ocorrido *
-              <textarea id="rel-texto" rows="4" placeholder="O que aconteceu, onde estava, como percebeu…" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea></label>
+            <div class="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <p class="text-xs font-bold text-slate-600">Você está retirando ou colocando produtos no INV.AT?</p>
+              <div class="flex flex-wrap gap-x-5 gap-y-2 mt-2 text-sm text-slate-700">
+                <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat" value="" checked onchange="relInvatMudou()"> Não mexe no INV.AT</label>
+                <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat" value="retirada" onchange="relInvatMudou()"> Estou retirando do INV.AT</label>
+                <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat" value="colocacao" onchange="relInvatMudou()"> Estou colocando no INV.AT</label>
+              </div>
+              <div id="rel-invat-saldo" class="hidden mt-3 pt-3 border-t border-slate-200">
+                <p id="rel-invat-saldo-tit" class="text-xs font-bold text-slate-600">A retirada é no saldo:</p>
+                <div class="flex flex-wrap gap-x-5 gap-y-2 mt-2 text-sm text-slate-700">
+                  <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat-saldo" value="fisico"> Físico</label>
+                  <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat-saldo" value="sistema"> Sistema</label>
+                </div>
+              </div>
+            </div>
+            <label class="text-xs font-bold text-slate-600 md:col-span-2">Conte o que aconteceu *
+              <textarea id="rel-texto" rows="4" placeholder="O que você encontrou, onde estava e como percebeu…" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea></label>
           </div>
           <div class="flex justify-end mt-4">
-            <button onclick="relEnviar()" class="bg-tbx-red hover:bg-rose-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm"><i class="fa-solid fa-paper-plane mr-2"></i>Enviar divergência</button>
+            <button onclick="relEnviar()" class="bg-tbx-red hover:bg-rose-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm"><i class="fa-solid fa-paper-plane mr-2"></i>Enviar para validação</button>
           </div>
         </div>
         <div class="bg-white rounded-xl border border-blue-100 shadow-sm overflow-hidden">
           <div class="px-5 py-3 border-b border-blue-50 text-sm font-bold text-slate-700">Meus relatos</div>
           ${meus.length ? `<div class="divide-y divide-slate-100">${meus.map(r => `<div data-relato="${r.id}" class="px-5 py-3 text-sm">
               <div class="flex flex-wrap items-center gap-2"><span class="font-mono font-bold text-slate-800">${escHtml(r.sku)}</span><span class="text-slate-600">${escHtml(String(r.qtd))} un.</span>
-                <span class="text-xs text-slate-500">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}</span><span class="ml-auto">${stTag(r)}</span></div>
+                <span class="text-xs text-slate-500">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}</span>${r.invat ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">${escHtml(relInvatTxt(r.invat))}</span>` : ''}<span class="ml-auto">${stTag(r)}</span></div>
               <p class="text-xs text-slate-500 mt-1">${escHtml(relDH(r.em))} · ${escHtml(r.texto)}</p>
               ${r.decisao && r.decisao.obs ? `<p class="text-xs mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Observação'}: ${escHtml(r.decisao.obs)} — ${escHtml(r.decisao.por || '')}</p>` : ''}
             </div>`).join('')}</div>` : '<p class="px-5 py-6 text-sm text-slate-400 text-center">Você ainda não relatou nenhuma divergência.</p>'}
         </div></div>`;
       relAviso = '';
+      relPosMarca('origem'); relPosMarca('destino');
     }
     function relEnviar() {
-      const v = id => (document.getElementById(id).value || '').trim();
-      const deps = relDeps(), o = deps.find(d => d.codigo === v('rel-origem')), dd = deps.find(d => d.codigo === v('rel-destino'));
+      const v = id => ((document.getElementById(id) || {}).value || '').trim();
+      const deps = relDeps();
+      const lado = k => {
+        const d = deps.find(x => x.codigo === v('rel-' + k)); if (!d) return { ok: true, val: null };
+        const r = { nome: d.nome, codigo: d.codigo };
+        if (d.pp) { const p = v('rel-' + k + '-pos').toUpperCase(); if (!relPosLista().has(p)) return { ok: false }; r.posicao = p; }
+        return { ok: true, val: r };
+      };
+      const o = lado('origem'), dd = lado('destino');
+      if (!o.ok) { alert('Escolha a posição de origem do porta-palete na lista.'); return; }
+      if (!dd.ok) { alert('Escolha a posição de destino do porta-palete na lista.'); return; }
       const sku = v('rel-sku').toUpperCase(), qtd = Number(String(v('rel-qtd')).replace(',', '.')), texto = v('rel-texto');
-      if (!o) { alert('Escolha o depósito de origem.'); return; }
-      if (!dd) { alert('Escolha o depósito de destino.'); return; }
-      if (!sku) { alert('Informe o SKU.'); return; }
+      const ia = (document.querySelector('input[name="rel-invat"]:checked') || {}).value || '', isal = (document.querySelector('input[name="rel-invat-saldo"]:checked') || {}).value || '';
+      if (!sku) { alert('Informe o produto (SKU).'); return; }
       if (!(qtd > 0)) { alert('Informe a quantidade (maior que zero).'); return; }
-      if (texto.length < 10) { alert('Explique o ocorrido (pelo menos 10 letras).'); return; }
+      if (ia && !isal) { alert(`Informe se a ${ia === 'retirada' ? 'retirada' : 'colocação'} no INV.AT é no saldo físico ou do sistema.`); return; }
+      if (texto.length < 10) { alert('Conte o que aconteceu (pelo menos 10 letras).'); return; }
       if (!relSkus().includes(sku) && !confirm(`O SKU "${sku}" não está no cadastro de produtos. Enviar assim mesmo?`)) return;
-      if (!confirm(`Enviar esta divergência para a validação?\n\nSKU: ${sku}\nQuantidade: ${qtd}\nOrigem: ${relDep(o)}\nDestino: ${relDep(dd)}\n\n${texto}`)) return;
+      const invat = ia ? { acao: ia, saldo: isal } : null;
+      if (!confirm(`Enviar para a validação?\n\nProduto: ${sku}\nQuantidade: ${qtd}\nSaiu de: ${relDep(o.val)}\nFoi para: ${relDep(dd.val)}${invat ? '\n' + relInvatTxt(invat) : ''}\n\n${texto}`)) return;
       const eu = relQuem(), l = relLer();
-      const r = { id: 'rel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em: new Date().toISOString(), login: eu.login, nome: eu.nome, origem: o, destino: dd, sku, qtd, texto, status: 'pendente' };
+      const r = { id: 'rel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em: new Date().toISOString(), login: eu.login, nome: eu.nome, origem: o.val, destino: dd.val, sku, qtd, invat, texto, status: 'pendente' };
       l.push(r); relGravar(l);
-      try { tbxLog('Divergência relatada', 'Relatou divergência', `${sku} · ${qtd} un. · ${relDep(o)} → ${relDep(dd)}`); } catch (e) {}
+      try { tbxLog('Divergência relatada', 'Relatou divergência', `${sku} · ${qtd} un. · ${relDep(o.val)} → ${relDep(dd.val)}${invat ? ' · ' + relInvatTxt(invat) : ''}`); } catch (e) {}
       relAviso = '<div class="mt-3 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-sm text-emerald-900"><i class="fa-solid fa-check mr-1"></i>Divergência enviada para a validação.</div>';
       relRender();
       try { if (typeof cnRenderValidacao === 'function') cnRenderValidacao(); } catch (e) {}
@@ -7133,7 +7205,7 @@
           <td class="py-2 px-3 font-mono font-semibold text-slate-800">${escHtml(r.sku)}</td>
           <td class="py-2 px-3 text-center font-bold">${escHtml(String(r.qtd))}</td>
           <td class="py-2 px-3 text-xs whitespace-nowrap"><span class="font-semibold text-slate-700">${escHtml(relDep(r.origem))}</span><br><i class="fa-solid fa-arrow-down text-slate-400 mx-1"></i><span class="font-semibold text-slate-700">${escHtml(relDep(r.destino))}</span></td>
-          <td class="py-2 px-3 text-xs text-slate-700 max-w-[340px]">${escHtml(r.texto)}${r.decisao && r.decisao.obs ? `<div class="mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Obs.'}: ${escHtml(r.decisao.obs)}</div>` : ''}</td>
+          <td class="py-2 px-3 text-xs text-slate-700 max-w-[340px]">${r.invat ? `<span class="inline-block mb-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">${escHtml(relInvatTxt(r.invat))}</span><br>` : ''}${escHtml(r.texto)}${r.decisao && r.decisao.obs ? `<div class="mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Obs.'}: ${escHtml(r.decisao.obs)}</div>` : ''}</td>
           <td class="py-2 px-3 text-xs whitespace-nowrap">${escHtml(r.nome || r.login || '')}<br><span class="text-slate-400">${escHtml(relDH(r.em))}</span></td>
           <td class="py-2 px-3 text-center">${sit}${r.decisao ? `<div class="text-[11px] text-slate-400 mt-1">${escHtml(r.decisao.por || '')} · ${escHtml(relDH(r.decisao.em))}</div>` : ''}</td>
           <td class="py-2 px-3 text-center whitespace-nowrap">${acoes}</td></tr>`;
@@ -7170,7 +7242,7 @@
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
       if (!confirm(`Colocar como AGUARDANDO R.N.C?\n\n${r0.sku}: ${r0.qtd} un. (${relDep(r0.origem)} → ${relDep(r0.destino)})\n\nA RNC fica pendente na tela de R.N.C (Treinamento) com o relato já explicado.`)) return;
       const agId = window.tbxRncAguardCriar({ tipo: 'relato', titulo: `Divergência relatada — ${r0.sku} (${relDep(r0.origem)} → ${relDep(r0.destino)})`,
-        texto: `Divergência relatada por ${r0.nome || r0.login} em ${relDH(r0.em)}:\n• ${r0.sku}: ${r0.qtd} un.\n• Depósito origem: ${relDep(r0.origem)}\n• Depósito destino: ${relDep(r0.destino)}\n\n${r0.texto}`,
+        texto: `Divergência relatada por ${r0.nome || r0.login} em ${relDH(r0.em)}:\n• ${r0.sku}: ${r0.qtd} un.\n• Saiu de: ${relDep(r0.origem)}\n• Foi para: ${relDep(r0.destino)}${r0.invat ? '\n• ' + relInvatTxt(r0.invat) : ''}\n\n${r0.texto}`,
         sku: r0.sku, origem: relDep(r0.origem), responsavel: r0.nome || r0.login, alvo: { relatoId: id } });
       relMudar(id, r => { r.rncAguard = agId; });
     }
