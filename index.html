@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261208-173000">
+  <meta name="tbx-versao" content="20261208-180000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -700,7 +700,7 @@
             <div id="pp-andamento" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-5">
               <p id="pp-andamento-txt" class="text-sm font-semibold text-amber-900 mb-3"></p>
               <div class="flex flex-wrap gap-2">
-                <button onclick="ppContinuar()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-tbx-navy text-white hover:opacity-90"><i class="fa-solid fa-play mr-2"></i>Continuar contagem</button>
+                <button id="pp-btn-continuar" onclick="ppContinuar()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-tbx-navy text-white hover:opacity-90"><i class="fa-solid fa-play mr-2"></i>Continuar contagem</button>
                 
               </div>
             </div>
@@ -2882,6 +2882,7 @@
         try { if (window.tbxLog) tbxLog('Acesso', 'Entrou na plataforma', ''); } catch (e) {}
         try { if (window.muralInicio) muralInicio(); } catch (e) {}   // depois do login a primeira (e única) tela é o Mural
         pendente = null; aplicar(true); ciclo();
+        try { if (window.ppAposLogin) ppAposLogin(); } catch (e) {}   // quem tem contagem do porta-palete em andamento volta para ela
       }
 
       // Mostra no menu só o que o usuário pode ver; se a tela aberta deixou de ser permitida, volta para o Inventário.
@@ -5218,7 +5219,7 @@
     const INV_AND_KEY = 'tbx_inv_andamento';
     function ehAdminLogado() { return !!(window.usrEhAdm && usrEhAdm()); }
     let invRestaurado = false, invRestaurando = false, invUltimoSalvo = '';
-    function invTrava() { try { return !!inventarioAtual || !!invPreparo || ppSessoes.some(s => !s.fim); } catch (e) { return !!inventarioAtual || !!invPreparo; } }
+    function invTrava() { try { return !!inventarioAtual || !!invPreparo || ppSessoes.some(s => !s.fim && ppEhMinha(s)); } catch (e) { return !!inventarioAtual || !!invPreparo; } }
     function invAviso() { alert('Há um inventário em andamento.\n\nO resto da plataforma fica travado e não dá para voltar: só sai finalizando o inventário. Tudo o que foi preenchido está salvo.'); }
 
     // TRAVA DE DEPÓSITO (na nuvem): só uma pessoa conta um depósito por vez; depósitos diferentes ficam livres.
@@ -5248,7 +5249,7 @@
     function depCodigoAtivo() {
       try {
         if ((inventarioAtual || invPreparo) && selectedDeposito) return selectedDeposito.codigo;
-        const s = ppSessoes.find(x => !x.fim); return s ? s.codigo : null;
+        const s = ppSessoes.find(x => !x.fim && ppEhMinha(x)); return s ? s.codigo : null;
       } catch (e) { return inventarioAtual && selectedDeposito ? selectedDeposito.codigo : null; }
     }
 
@@ -5415,13 +5416,11 @@
               else if (r.busca) document.getElementById('contagem-sku-input').value = r.busca;
             }
           }
-        } else {
-          const s = ppSessoes.find(x => !x.fim);
-          if (s) { switchTab('depositos'); selectedDeposito = { nome: s.deposito, codigo: s.codigo, colaborador: s.responsavel }; ppAbrir(); ppContinuar(s.id); }
-        }
+        } else ppRestaurarMinha(true);
       } catch (e) { console.error(e); }
       invRestaurando = false; invRestaurado = true;
       invSalvarAndamento();
+      ppConferirDonoAntigo();
     }
     document.addEventListener('DOMContentLoaded', invRestaurar);
     setInterval(invSalvarAndamento, 1000);
@@ -11950,6 +11949,44 @@
     let ppSessaoId = null, ppAguardandoVazia = false;
 
     const ppSalvar = () => localStorage.setItem('tbx_pp_contagens', JSON.stringify(ppSessoes));
+
+    // DONO DA CONTAGEM: as contagens do porta-palete ficam na nuvem (todos veem), mas só quem começou a contagem
+    // fica preso nela e volta para ela ao entrar. Contagem nova guarda o login e o computador (dono da trava do depósito).
+    // Contagem antiga (sem login gravado): é de quem tem o mesmo nome do responsável ou do computador que segura a trava.
+    const ppUsrSess = () => { try { return JSON.parse(sessionStorage.getItem('tbx_usuario_sessao')) || null; } catch (e) { return null; } };
+    const ppNomeNorm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const ppDonoTrava = {};   // id da contagem antiga -> true quando este computador segura a trava do depósito
+    function ppEhMinha(s) {
+      if (!s) return false;
+      if (typeof ppSessaoId !== 'undefined' && ppSessaoId === s.id) return true;   // já aberta nesta tela (só o dono consegue abrir)
+      const u = ppUsrSess();
+      if (s.login) return !!u && u.login === s.login;
+      try { if (s.dono && s.dono === depLockDono()) return true; } catch (e) {}
+      if (u && ppNomeNorm(s.responsavel) && ppNomeNorm(s.responsavel) === ppNomeNorm(u.nome)) return true;
+      return ppDonoTrava[s.id] === true;
+    }
+    // Abre a contagem em andamento DESTA pessoa (se houver e nada mais estiver aberto).
+    function ppRestaurarMinha(direto) {
+      if (!direto && (inventarioAtual || invPreparo || ppSessaoId)) return false;
+      const s = ppSessoes.find(x => !x.fim && ppEhMinha(x));
+      if (!s) return false;
+      const antes = invRestaurando; invRestaurando = true;
+      try { switchTab('depositos'); selectedDeposito = { nome: s.deposito, codigo: s.codigo, colaborador: s.responsavel }; ppAbrir(); ppContinuar(s.id); }
+      finally { invRestaurando = antes; }
+      return true;
+    }
+    // Contagem antiga sem login: confere na nuvem se a trava do depósito é deste computador.
+    async function ppConferirDonoAntigo() {
+      const antigas = ppSessoes.filter(x => !x.fim && !x.login && ppDonoTrava[x.id] === undefined);
+      if (!antigas.length) return;
+      for (let i = 0; i < 40 && !(window.NUVEM && window.NUVEM.adapter && window.NUVEM.adapter.lerTravaServidor); i++) await new Promise(r => setTimeout(r, 500));
+      const N = window.NUVEM; if (!N || !N.adapter || !N.adapter.lerTravaServidor) return;
+      for (const s of antigas) {
+        try { const lk = await N.adapter.lerTravaServidor(s.codigo); ppDonoTrava[s.id] = !!(lk && lk.dono === depLockDono()); } catch (e) {}
+      }
+      if (ppRestaurarMinha()) invSalvarAndamento();
+    }
+    window.ppAposLogin = () => { try { if (ppRestaurarMinha()) invSalvarAndamento(); else ppConferirDonoAntigo(); if (!document.getElementById('deposito-pp').classList.contains('hidden') && !ppSessaoId) ppRenderSetup(); } catch (e) {} };
     // A planilha do sistema pode ser mantida para contar outras ruas; cada rua só pode ser contada uma vez com a mesma planilha
     // (para contar de novo uma rua já contada é preciso subir uma planilha nova).
     const ppSis = () => { const r = ppSistemaTodos[selectedDeposito.nome]; return r && !r.usada ? r : null; };
@@ -12021,7 +12058,11 @@
         ? `A planilha <b>${escHtml(ult.arquivo)}</b> já foi usada${usadas.length ? ` (ruas ${usadas.map(r => 'PP' + r).join(', ')})` : ''}. Para contar <b>outra rua</b> você pode mantê-la: <button onclick="ppManterPlanilha()" class="ml-1 px-3 py-1 rounded-lg text-xs font-semibold bg-tbx-navy text-white hover:opacity-90">Manter esta planilha</button><br><span class="text-slate-400">Ou suba uma planilha nova do sistema.</span>`
         : sis ? `${escHtml(sis.arquivo)} · ${sis.linhas.length} posições na planilha · enviada em ${formatDateBR(sis.data)}${usadas.length ? ` · já contadas com ela: ${usadas.map(r => 'PP' + r).join(', ')}` : ''}` : 'Nenhuma planilha carregada.';
       document.getElementById('pp-andamento').classList.toggle('hidden', !ativa);
-      if (ativa) document.getElementById('pp-andamento-txt').innerText = `Contagem em andamento: rua PP${ativa.rua} · ${Object.keys(ativa.itens).length} de ${ativa.sis.length} posições contadas · responsável ${ativa.responsavel}`;
+      if (ativa) {
+        const minha = ppEhMinha(ativa);
+        document.getElementById('pp-andamento-txt').innerText = `Contagem em andamento: rua PP${ativa.rua} · ${Object.keys(ativa.itens).length} de ${ativa.sis.length} posições contadas · responsável ${ativa.responsavel}` + (minha ? '' : `\nSó ${ativa.loginNome || ativa.responsavel} pode continuar esta contagem. Para contar o porta-palete, aguarde ela encerrar.`);
+        const bc = document.getElementById('pp-btn-continuar'); if (bc) bc.classList.toggle('hidden', !minha);
+      }
       const mostrarEscolha = !!sis && !ativa;
       document.getElementById('pp-escolha').classList.toggle('hidden', !mostrarEscolha);
       if (mostrarEscolha) {
@@ -12096,13 +12137,15 @@
       if (ppRuasUsadas(sis).includes(rua)) { ppMsg(`A rua PP${rua} já foi contada com esta planilha. Para contar de novo, suba uma planilha nova do sistema.`); return; }
       if (!(await depLockAdquirir(selectedDeposito.codigo))) return;
       if (ppAtiva()) return;
-      const s = { id: Date.now().toString() + Math.random().toString(36).slice(2, 6), deposito: selectedDeposito.nome, codigo: selectedDeposito.codigo, responsavel: selectedDeposito.colaborador, rua, ordem: 'zigzag-' + inicio, inicio: new Date().toISOString(), fim: null, sis: pos, itens: {}, atual: 0, planilhaData: sis.data };
+      const u = ppUsrSess();
+      const s = { id: Date.now().toString() + Math.random().toString(36).slice(2, 6), deposito: selectedDeposito.nome, codigo: selectedDeposito.codigo, responsavel: selectedDeposito.colaborador, login: (u && u.login) || '', loginNome: (u && u.nome) || '', dono: depLockDono(), rua, ordem: 'zigzag-' + inicio, inicio: new Date().toISOString(), fim: null, sis: pos, itens: {}, atual: 0, planilhaData: sis.data };
       ppSessoes.push(s); ppSalvar();
       ppContinuar(s.id);
     }
 
     function ppContinuar(id) {
       const s = id ? ppSessoes.find(x => x.id === id) : ppAtiva(); if (!s) return;
+      if (!ppEhMinha(s)) { alert(`Esta contagem é de ${s.loginNome || s.responsavel || 'outra pessoa'}. Só quem começou pode continuar.`); ppRenderSetup(); return; }
       ppSessaoId = s.id;
       ppTela('pp-contar');
       ppRenderContar();
