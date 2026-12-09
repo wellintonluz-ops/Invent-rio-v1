@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261209-180000">
+  <meta name="tbx-versao" content="20261209-183000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4282,7 +4282,7 @@
       // Lê o que foi colado da tela do sistema (Código · Descrição · Depósito · Endereço · Est. Seg. · QTD · Ações) e fica só com Código, Descrição, Endereço e QTD.
       const CAB = /^(codigo|descricao|deposito|endereco|est\.? ?seg\.?|estoque seguranca|qtd\.?|quantidade|acoes|editar|excluir|editar excluir)$/;
       function interpretar(txt) {
-        const linhas = String(txt || '').replace(/\r/g, '').replace(/ /g, ' ').split('\n').filter(l => l.trim());
+        const linhas = String(txt || '').replace(/\r/g, '').replace(/ /g, ' ').split('\n').filter(l => l.trim() && (l.includes('\t') || !/^(editar|excluir|acoes|editar excluir)$/.test(norm(l))));   // linhas soltas dos botões (Editar / Excluir) vêm separadas ao copiar do sistema
         let rows = [], idx = { codigo: 0, descricao: 1, deposito: 2, endereco: 3, qtd: 5 };
         if (!linhas.length) return { itens: [], ignoradas: 0 };
         const comTab = linhas.filter(l => l.includes('\t')).length >= linhas.length * 0.5;
