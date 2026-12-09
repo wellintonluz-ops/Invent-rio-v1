@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261209-140000">
+  <meta name="tbx-versao" content="20261209-150000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -7502,6 +7502,8 @@
     const relDep = d => d && (d.nome || d.codigo) ? `${d.nome || ''}${d.codigo ? ' (' + d.codigo + ')' : ''}${d.posicao ? ' · posição ' + d.posicao : ''}` : '—';
     const relDeps = () => (Array.isArray(depositosCad) ? depositosCad : []).filter(d => d && d.sigla).map(d => ({ nome: d.nome || d.sigla, codigo: d.sigla, pp: !!d.portaPalete || /^PP$/i.test(d.sigla) })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     const relSkus = () => { const st = new Set(); (produtosHistorico || []).forEach(p => { if (p && p.sku) st.add(String(p.sku).trim().toUpperCase()); }); return [...st].sort(); };
+    // Linha do tempo do relato (hist): cada passo com quem e quando. Os relatos antigos (sem hist) têm a linha do tempo montada pelos campos.
+    function relEvento(r, acao, obs) { const eu = relQuem(); (r.hist = r.hist || []).push({ em: new Date().toISOString(), login: eu.login, nome: eu.nome, acao, obs: obs || '' }); }
     const relInvatTxt = x => x && x.acao ? `${x.acao === 'retirada' ? 'Retirada do INV.AT' : 'Colocação no INV.AT'} · saldo ${x.saldo === 'sistema' ? 'do sistema' : 'físico'}` : '';
     let relAviso = '';
     // posição do porta-palete: digita e escolhe na lista (a mesma do Checklist porta-palete)
@@ -7539,6 +7541,102 @@
       box.classList.toggle('hidden', !v);
       document.getElementById('rel-invat-saldo-tit').innerText = v === 'retirada' ? 'A retirada é no saldo:' : 'A colocação é no saldo:';
       if (!v) document.querySelectorAll('input[name="rel-invat-saldo"]').forEach(x => { x.checked = false; });
+    }
+
+    // ── HISTÓRICO DE DIVERGÊNCIAS RELATADAS (só ADM, dentro de Relatar divergência) ──
+    let relHF = { sit: 'todas', de: '', ate: '', busca: '' }, relHAberto = {};
+    const REL_EV = { enviada: ['Relatada (enviada para a validação)', 'text-slate-700', 'fa-paper-plane'], aguardando_rnc: ['Colocada como aguardando R.N.C', 'text-amber-700', 'fa-clock'],
+      rnc: ['Virou documento: R.N.C criada', 'text-sky-700', 'fa-file-lines'], validada: ['Validada (deu entrada)', 'text-emerald-700', 'fa-check'], recusada: ['Recusada', 'text-rose-700', 'fa-xmark'],
+      desfeita: ['Voltou para a validação (desfeito)', 'text-slate-500', 'fa-rotate-left'] };
+    // Linha do tempo: o que foi gravado no relato (hist) + o que dá para saber pelos campos e pela lista de RNC aguardando (relatos antigos).
+    function relLinhaTempo(r) {
+      const ev = (r.hist || []).slice();
+      const tem = a => ev.some(e => e.acao === a);
+      if (!tem('enviada')) ev.push({ em: r.em, nome: r.nome || r.login, acao: 'enviada' });
+      const rag = rncAgLer().filter(p => p.tipo === 'relato' && p.alvo && p.alvo.relatoId === r.id);
+      rag.forEach(p => {
+        if (!tem('aguardando_rnc')) ev.push({ em: p.criadoEm, nome: p.por, acao: 'aguardando_rnc' });
+        if (p.status === 'feita' && !tem('rnc')) ev.push({ em: p.feitaEm, nome: p.feitaPor, acao: 'rnc', obs: p.rnc ? 'N° ' + (p.rnc.numero || '') : '' });
+      });
+      if (r.rnc && !ev.some(e => e.acao === 'rnc')) ev.push({ em: '', nome: '', acao: 'rnc', obs: 'N° ' + (r.rnc.numero || '') });
+      if (r.decisao && !ev.some(e => e.acao === r.status && e.em === r.decisao.em) && !(r.hist || []).some(e => e.acao === 'validada' || e.acao === 'recusada'))
+        ev.push({ em: r.decisao.em, nome: r.decisao.por, acao: r.status, obs: r.decisao.obs });
+      return ev.sort((a, b) => (a.em || '9').localeCompare(b.em || '9'));
+    }
+    function relDoc(r) {
+      if (r.rnc) return { tipo: 'rnc', txt: 'R.N.C N° ' + (r.rnc.numero || '') };
+      if (r.rncAguard) { const p = rncAgLer().find(x => x.id === r.rncAguard); if (p && p.status === 'aguardando') return { tipo: 'aguardando', txt: 'Aguardando R.N.C' }; }
+      return { tipo: '', txt: '' };
+    }
+    function relHistFiltrar(l) {
+      const b = (relHF.busca || '').trim().toLowerCase();
+      return l.filter(r => {
+        const d = (r.em || '').slice(0, 10), doc = relDoc(r).tipo;
+        if (relHF.de && d < relHF.de) return false;
+        if (relHF.ate && d > relHF.ate) return false;
+        if (relHF.sit === 'pendente' && r.status !== 'pendente') return false;
+        if (relHF.sit === 'validada' && r.status !== 'validada') return false;
+        if (relHF.sit === 'recusada' && r.status !== 'recusada') return false;
+        if (relHF.sit === 'rnc' && doc !== 'rnc') return false;
+        if (relHF.sit === 'aguardando' && doc !== 'aguardando') return false;
+        if (b && ![r.sku, r.nome, r.login, relDep(r.origem), relDep(r.destino), r.texto, r.rnc && r.rnc.numero].join(' ').toLowerCase().includes(b)) return false;
+        return true;
+      }).sort((a, b) => (b.em || '').localeCompare(a.em || ''));
+    }
+    function relHistHtml() {
+      if (!(window.usrEhAdm && usrEhAdm())) return '';
+      const todas = relLer(), lista = relHistFiltrar(todas);
+      const conta = { todas: todas.length, pendente: 0, aguardando: 0, rnc: 0, validada: 0, recusada: 0 };
+      todas.forEach(r => { if (r.status === 'pendente') conta.pendente++; if (r.status === 'validada') conta.validada++; if (r.status === 'recusada') conta.recusada++; const d = relDoc(r).tipo; if (d) conta[d]++; });
+      const card = (k, txt, cor) => `<button onclick="relHistSit('${k}')" class="text-left rounded-xl border-2 px-3 py-2 ${relHF.sit === k ? 'border-tbx-navy bg-blue-50' : 'border-slate-200 bg-white hover:border-slate-400'}"><p class="text-2xl font-black ${cor}">${conta[k]}</p><p class="text-[11px] font-bold text-slate-600 leading-tight">${txt}</p></button>`;
+      const sit = r => r.status === 'validada' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Validada</span>'
+        : r.status === 'recusada' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">Recusada</span>'
+        : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Em validação</span>';
+      const docTag = r => { const d = relDoc(r); return d.tipo === 'rnc' ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">${escHtml(d.txt)}</span>` : d.tipo === 'aguardando' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Aguardando R.N.C</span>' : '<span class="text-slate-300">—</span>'; };
+      const linhaTempo = r => `<tr class="bg-slate-50"><td colspan="8" class="px-4 py-3"><ol class="relative border-l-2 border-slate-200 ml-2 space-y-2">${relLinhaTempo(r).map(e => { const x = REL_EV[e.acao] || [e.acao, 'text-slate-600', 'fa-circle']; return `<li class="ml-4"><span class="absolute -left-[7px] mt-1.5 w-3 h-3 rounded-full bg-white border-2 border-slate-400"></span>
+          <p class="text-xs font-bold ${x[1]}"><i class="fa-solid ${x[2]} mr-1"></i>${x[0]}${e.obs ? ` <span class="font-normal text-slate-600">— ${escHtml(e.obs)}</span>` : ''}</p><p class="text-[11px] text-slate-400">${e.em ? escHtml(relDH(e.em)) : 'data não registrada'}${e.nome ? ' · ' + escHtml(e.nome) : ''}</p></li>`; }).join('')}</ol>
+          <p class="text-xs text-slate-600 mt-2"><b>O que aconteceu:</b> ${escHtml(r.texto)}</p></td></tr>`;
+      const rows = lista.map(r => `<tr class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer align-top" onclick="relHistAbrir('${r.id}')">
+          <td class="px-3 py-2 text-xs whitespace-nowrap">${escHtml(relDH(r.em))}</td><td class="px-3 py-2 text-xs">${escHtml(r.nome || r.login || '')}</td>
+          <td class="px-3 py-2 font-mono text-xs font-bold">${escHtml(r.sku)}</td><td class="px-3 py-2 text-center text-xs font-bold">${escHtml(String(r.qtd))}</td>
+          <td class="px-3 py-2 text-xs">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}${r.invat ? `<br><span class="text-[11px] text-indigo-700">${escHtml(relInvatTxt(r.invat))}</span>` : ''}</td>
+          <td class="px-3 py-2 whitespace-nowrap">${sit(r)}${r.decisao ? `<div class="text-[10px] text-slate-400 mt-0.5">${escHtml(r.decisao.por || '')} · ${escHtml(relDH(r.decisao.em))}</div>` : ''}</td>
+          <td class="px-3 py-2 whitespace-nowrap">${docTag(r)}</td>
+          <td class="px-3 py-2 text-right text-slate-400"><i class="fa-solid fa-chevron-${relHAberto[r.id] ? 'up' : 'down'} text-xs"></i></td></tr>${relHAberto[r.id] ? linhaTempo(r) : ''}`).join('');
+      return `<div id="rel-hist" class="bg-white rounded-xl border-2 border-slate-300 shadow-sm overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2"><p class="text-sm font-bold text-slate-800"><i class="fa-solid fa-clock-rotate-left mr-2 text-tbx-navy"></i>Histórico de divergências relatadas <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-tbx-navy text-white">ADM</span></p>
+          <button onclick="relHistExportar()" class="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><i class="fa-solid fa-file-excel mr-1"></i>Exportar Excel</button></div>
+        <div class="p-4 space-y-3">
+          <div class="grid grid-cols-3 md:grid-cols-6 gap-2">${card('todas', 'Relatadas (todas)', 'text-slate-800')}${card('pendente', 'Em validação', 'text-amber-600')}${card('aguardando', 'Aguardando R.N.C', 'text-amber-700')}${card('rnc', 'Viraram documento (R.N.C)', 'text-sky-700')}${card('validada', 'Validadas (deram entrada)', 'text-emerald-700')}${card('recusada', 'Recusadas', 'text-rose-700')}</div>
+          <div class="flex flex-wrap items-end gap-2 text-xs">
+            <label class="font-bold text-slate-600">De<input type="date" value="${relHF.de}" onchange="relHistData('de', this.value)" class="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5"></label>
+            <label class="font-bold text-slate-600">Até<input type="date" value="${relHF.ate}" onchange="relHistData('ate', this.value)" class="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5"></label>
+            ${relHF.de || relHF.ate ? '<button onclick="relHistData(\'limpar\')" class="px-2 py-1.5 text-slate-500 hover:text-slate-800">Limpar datas</button>' : ''}
+            <input id="rel-hist-busca" value="${escHtml(relHF.busca)}" oninput="relHistBuscar(this.value)" placeholder="Buscar SKU, pessoa, depósito, R.N.C…" class="ml-auto w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-1.5">
+          </div>
+          <p class="text-xs text-slate-500">${lista.length} relato(s) no filtro · clique numa linha para ver tudo o que aconteceu com ela.</p>
+          <div class="overflow-x-auto border border-slate-200 rounded-lg"><table class="w-full text-sm"><thead class="bg-slate-50 text-[10px] uppercase text-slate-500"><tr class="text-left">
+            <th class="px-3 py-2">Relatada em</th><th class="px-3 py-2">Quem relatou</th><th class="px-3 py-2">Produto</th><th class="px-3 py-2 text-center">Qtd</th><th class="px-3 py-2">Origem → destino</th><th class="px-3 py-2">Situação</th><th class="px-3 py-2">Documento</th><th></th></tr></thead>
+            <tbody id="rel-hist-corpo">${rows || '<tr><td colspan="8" class="px-3 py-6 text-center text-xs text-slate-400">Nenhum relato neste filtro.</td></tr>'}</tbody></table></div>
+        </div></div>`;
+    }
+    function relHistRedesenhar() { const el = document.getElementById('rel-hist'); if (!el) return; const t = document.createElement('div'); t.innerHTML = relHistHtml(); if (t.firstElementChild) el.replaceWith(t.firstElementChild); }
+    function relHistSit(k) { relHF.sit = k; relHistRedesenhar(); }
+    function relHistData(k, v) { if (k === 'limpar') { relHF.de = ''; relHF.ate = ''; } else relHF[k] = v || ''; relHistRedesenhar(); }
+    let relHBuscaT = null;
+    function relHistBuscar(v) { relHF.busca = v; clearTimeout(relHBuscaT); relHBuscaT = setTimeout(() => { relHistRedesenhar(); const b = document.getElementById('rel-hist-busca'); if (b) { b.focus(); b.setSelectionRange(v.length, v.length); } }, 250); }
+    function relHistAbrir(id) { relHAberto[id] = !relHAberto[id]; relHistRedesenhar(); }
+    function relHistExportar() {
+      if (!(window.usrEhAdm && usrEhAdm())) return;
+      if (!window.XLSX) { alert('Não foi possível gerar o Excel agora.'); return; }
+      const lista = relHistFiltrar(relLer());
+      const nomeEv = a => (REL_EV[a] || [a])[0];
+      const linhas = lista.map(r => { const tl = relLinhaTempo(r), d = relDoc(r); return { 'Relatada em': relDH(r.em), 'Quem relatou': r.nome || r.login || '', 'Login': r.login || '', 'Produto (SKU)': r.sku, 'Quantidade': r.qtd,
+        'Origem': relDep(r.origem), 'Destino': relDep(r.destino), 'INV.AT': relInvatTxt(r.invat), 'O que aconteceu': r.texto,
+        'Situação': r.status === 'validada' ? 'Validada' : r.status === 'recusada' ? 'Recusada' : 'Em validação', 'Decidido por': r.decisao ? r.decisao.por || '' : '', 'Decidido em': r.decisao ? relDH(r.decisao.em) : '',
+        'Observação / motivo': r.decisao ? r.decisao.obs || '' : '', 'Documento': d.txt, 'Histórico': tl.map(e => `${e.em ? relDH(e.em) : '?'} — ${nomeEv(e.acao)}${e.obs ? ' (' + e.obs + ')' : ''}${e.nome ? ' · ' + e.nome : ''}`).join(' | ') }; });
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), 'Divergências relatadas');
+      XLSX.writeFile(wb, `Historico_divergencias_relatadas_${new Date().toISOString().slice(0, 10)}.xlsx`);
     }
     function relRender() {
       const sec = document.getElementById('sec-relato-div'); if (!sec) return;
@@ -7600,7 +7698,7 @@
               <p class="text-xs text-slate-500 mt-1">${escHtml(relDH(r.em))} · ${escHtml(r.texto)}</p>
               ${r.decisao && r.decisao.obs ? `<p class="text-xs mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Observação'}: ${escHtml(r.decisao.obs)} — ${escHtml(r.decisao.por || '')}</p>` : ''}
             </div>`).join('')}</div>` : '<p class="px-5 py-6 text-sm text-slate-400 text-center">Você ainda não relatou nenhuma divergência.</p>'}
-        </div></div>`;
+        </div></div>${(h => h ? `<div class="max-w-6xl mt-5">${h}</div>` : '')(relHistHtml())}`;
       relAviso = '';
       relPosMarca('origem'); relPosMarca('destino');
     }
@@ -7627,6 +7725,7 @@
       if (!confirm(`Enviar para a validação?\n\nProduto: ${sku}\nQuantidade: ${qtd}\nSaiu de: ${relDep(o.val)}\nFoi para: ${relDep(dd.val)}${invat ? '\n' + relInvatTxt(invat) : ''}\n\n${texto}`)) return;
       const eu = relQuem(), l = relLer();
       const r = { id: 'rel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em: new Date().toISOString(), login: eu.login, nome: eu.nome, origem: o.val, destino: dd.val, sku, qtd, invat, texto, status: 'pendente' };
+      relEvento(r, 'enviada');
       l.push(r); relGravar(l);
       try { tbxLog('Divergência relatada', 'Relatou divergência', `${sku} · ${qtd} un. · ${relDep(o.val)} → ${relDep(dd.val)}${invat ? ' · ' + relInvatTxt(invat) : ''}`); } catch (e) {}
       relAviso = '<div class="mt-3 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-sm text-emerald-900"><i class="fa-solid fa-check mr-1"></i>Divergência enviada para a validação.</div>';
@@ -7669,13 +7768,13 @@
       if (status === 'recusada') { obs = prompt(`Recusar a divergência relatada (${r0.sku}, ${r0.qtd} un.)?\n\nEscreva o motivo da recusa:`, ''); if (obs == null) return; obs = obs.trim(); if (obs.length < 3) { alert('Escreva o motivo da recusa.'); return; } }
       else { obs = prompt(`Validar a divergência relatada (${r0.sku}, ${r0.qtd} un., ${relDep(r0.origem)} → ${relDep(r0.destino)})?\n\nObservação (opcional):`, ''); if (obs == null) return; obs = obs.trim(); }
       const eu = relQuem();
-      relMudar(id, r => { r.status = status; r.decisao = { por: eu.nome, login: eu.login, em: new Date().toISOString(), obs }; });
+      relMudar(id, r => { r.status = status; r.decisao = { por: eu.nome, login: eu.login, em: new Date().toISOString(), obs }; relEvento(r, status, obs); });
       try { tbxLog('Divergência relatada', status === 'validada' ? 'Validou divergência relatada' : 'Recusou divergência relatada', `${r0.sku} · ${r0.qtd} un. · relatada por ${r0.nome || r0.login}${obs ? ' · ' + obs : ''}`); } catch (e) {}
     }
     function relDesfazer(id) {
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
       if (!confirm(`Voltar a divergência relatada (${r0.sku}) para "A validar"?`)) return;
-      relMudar(id, r => { r.status = 'pendente'; delete r.decisao; });
+      relMudar(id, r => { relEvento(r, 'desfeita', r.status === 'validada' ? 'estava validada' : r.status === 'recusada' ? 'estava recusada' : ''); r.status = 'pendente'; delete r.decisao; });
       try { tbxLog('Divergência relatada', 'Voltou para a validação', `${r0.sku} · ${r0.qtd} un.`); } catch (e) {}
     }
     function relExcluir(id) {
@@ -7690,9 +7789,9 @@
       const agId = window.tbxRncAguardCriar({ tipo: 'relato', titulo: `Divergência relatada — ${r0.sku} (${relDep(r0.origem)} → ${relDep(r0.destino)})`,
         texto: `Divergência relatada por ${r0.nome || r0.login} em ${relDH(r0.em)}:\n• ${r0.sku}: ${r0.qtd} un.\n• Saiu de: ${relDep(r0.origem)}\n• Foi para: ${relDep(r0.destino)}${r0.invat ? '\n• ' + relInvatTxt(r0.invat) : ''}\n\n${r0.texto}`,
         sku: r0.sku, origem: relDep(r0.origem), responsavel: r0.nome || r0.login, alvo: { relatoId: id } });
-      relMudar(id, r => { r.rncAguard = agId; });
+      relMudar(id, r => { r.rncAguard = agId; relEvento(r, 'aguardando_rnc'); });
     }
-    window.relRncFeita = function (id, rnc) { relMudar(id, r => { r.rnc = { id: rnc.id, numero: rnc.numero }; delete r.rncAguard; }); };
+    window.relRncFeita = function (id, rnc) { relMudar(id, r => { r.rnc = { id: rnc.id, numero: rnc.numero }; r.rncAguardFeita = r.rncAguard || r.rncAguardFeita; delete r.rncAguard; relEvento(r, 'rnc', 'N° ' + (rnc.numero || '')); }); };
 
     // Botão com o nome do depósito: abre a Visualização de Inventário daquele depósito.
     function cnIrParaDeposito(nome) {
