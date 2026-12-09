@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261209-153000">
+  <meta name="tbx-versao" content="20261209-180000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -416,6 +416,11 @@
         <button onclick="switchTab('almox-inv')" id="nav-almox-inv" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
           <i class="fa-solid fa-box-archive w-5 h-5 mr-3 flex items-center justify-center text-sky-300"></i>
           <span class="sidebar-label">Inventário Almoxarifado</span>
+        </button>
+
+        <button onclick="switchTab('isopor-inv')" id="nav-isopor-inv" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
+          <i class="fa-solid fa-cubes-stacked w-5 h-5 mr-3 flex items-center justify-center text-sky-200"></i>
+          <span class="sidebar-label">Inventário de Isopor</span>
         </button>
 
         <button onclick="switchTab('checklist-pp')" id="nav-checklist-pp" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
@@ -1822,6 +1827,7 @@
       <section id="sec-checklist-pp" class="hidden"></section>
       <section id="sec-relato-div" class="hidden"></section>
       <section id="sec-almox-inv" class="hidden"></section>
+      <section id="sec-isopor-inv" class="hidden"></section>
 
       <!-- SECTION 3: OPÇÕES -->
       <section id="sec-opcoes" class="hidden">
@@ -2834,7 +2840,7 @@
       window.usrPode = function (tab) {
         const s = sessao();
         if (!s) return location.hash === '#nuvem-teste';
-        if (tab === 'depositos' || tab === 'checklist-pp' || tab === 'relato-div' || tab === 'almox-inv' || ehAdm(s.login)) return true;   // Checklist porta-palete, Relatar divergência e Inventário Almoxarifado: todos
+        if (tab === 'depositos' || tab === 'checklist-pp' || tab === 'relato-div' || tab === 'almox-inv' || tab === 'isopor-inv' || ehAdm(s.login)) return true;   // Checklist porta-palete, Relatar divergência e Inventário Almoxarifado: todos
         if (tab === 'usuarios') return false;
         const r = ler()[s.login], t = (r && r.telas) || {};
         if (tab === 'controle-inventario') return t['controle-inventario'] === true || t['inventarios-feitos'] === true;
@@ -4184,7 +4190,7 @@
       if (invTrava() && !invRestaurando) { invAviso(); return; }
       if (tabId === 'inventarios-feitos') { window.visAba = 'feitos'; tabId = 'controle-inventario'; }
       if (window.usrPode && !usrPode(tabId)) return;
-      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp', 'relato-div', 'almox-inv'];
+      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp', 'relato-div', 'almox-inv', 'isopor-inv'];
       const titles = {
         'depositos': 'Inventário',
         'controle-inventario': 'Visualização de Inventário',
@@ -4202,6 +4208,7 @@
         'checklist-pp': 'Checklist porta-palete',
         'relato-div': 'Relatar divergência',
         'almox-inv': 'Inventário Almoxarifado',
+        'isopor-inv': 'Inventário de Isopor',
         'inv-chp': 'Inventário CHP'
       };
 
@@ -4233,6 +4240,7 @@
       if (tabId === 'checklist-pp' && window.ppckAbrir) ppckAbrir();
       if (tabId === 'relato-div') relRender();
       if (tabId === 'almox-inv' && window.almoxAbrir) almoxAbrir();
+      if (tabId === 'isopor-inv' && window.isopAbrir) isopAbrir();
       if (tabId === 'inv-chp' && window.ichpAbrir) ichpAbrir();
       try { invAplicarTrava(); } catch (e) {}   // calculadora aparece também no Inventário CHP
     }
@@ -4647,6 +4655,337 @@
         tela = 'lista'; render();
       };
       window.almoxInterpretar = interpretar;   // usado nos testes
+    })();
+
+    // INVENTÁRIO DE ISOPOR — tela independente (não mexe em nenhum outro depósito ou inventário).
+    // Cadastro: tbx_isopor_cad = [{ id, sku, descricao, qtdPacote, criadoEm, por }]   (qtdPacote = unidades em 1 pacote)
+    // Cada inventário numa chave própria: tbx_isoporinv_<id> = { id, login, nome, inicio, fim, status: 'andamento'|'finalizado'|'abandonado',
+    //   itens: [{ sku, descricao, qtdPacote, st: ''|'ok'|'nc', pacotes, meio, total, em, auto }], ciente: { texto, assinatura, em, qtd } }
+    //   total (unidades) = (pacotes + meio pacote) × qtdPacote
+    (function () {
+      const PRE = 'tbx_isoporinv_', CAD = 'tbx_isopor_cad', MOD = 'Inventário de isopor';
+      const $ = id => document.getElementById(id);
+      const esc = t => escHtml(t == null ? '' : String(t));
+      const norm = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const eu = () => { try { const s = usrSessao(); return s ? { login: s.login || '', nome: s.nome || s.login || '' } : { login: '', nome: '' }; } catch (e) { return { login: '', nome: '' }; } };
+      const dt = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString('pt-BR') : '—'; };
+      const hr = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+      const dur = (a, b) => { const m = Math.round((new Date(b) - new Date(a)) / 60000); return !a || !b || isNaN(m) ? '—' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+      const fmtN = v => v == null || v === '' ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+      const pacTxt = it => it.st !== 'ok' ? '—' : (it.pacotes ? String(it.pacotes) : (it.meio ? '' : '0')) + (it.meio ? (it.pacotes ? ' e meio' : 'Meio') : '') ;
+      const num = v => { let s = String(v == null ? '' : v).trim().replace(/\s/g, ''); if (!s) return null; if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(',', '.'); const n = Number(s); return isFinite(n) ? n : null; };
+      const cadLer = () => { try { const l = JSON.parse(localStorage.getItem(CAD)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+      const cadGravar = l => localStorage.setItem(CAD, JSON.stringify(l));
+      const ler = id => { try { return JSON.parse(localStorage.getItem(PRE + id)); } catch (e) { return null; } };
+      const gravar = inv => localStorage.setItem(PRE + inv.id, JSON.stringify(inv));
+      function todos() {
+        const out = [];
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PRE)) { const v = ler(k.slice(PRE.length)); if (v && v.id && Array.isArray(v.itens)) out.push(v); } }
+        return out.sort((a, b) => (b.inicio || '').localeCompare(a.inicio || ''));
+      }
+      const minhaAberta = () => { const u = eu(); return todos().find(x => x.status === 'andamento' && x.login && x.login === u.login) || null; };
+      const contas = inv => { const c = { ok: 0, nc: 0, pend: 0, total: inv.itens.length, pacotes: 0, unidades: 0 }; inv.itens.forEach(it => { if (it.st === 'ok') { c.ok++; c.pacotes += (it.pacotes || 0) + (it.meio ? 0.5 : 0); c.unidades += it.total || 0; } else if (it.st === 'nc') c.nc++; else c.pend++; }); return c; };
+      const podeApagar = () => { try { return !!(window.tbxPodeApagar && tbxPodeApagar()); } catch (e) { return false; } };
+
+      let tela = 'inicio', atualId = null, filtro = 'todos', busca = '', detId = null, cadEdit = null;
+      const cartao = (corpo, extra = '') => `<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 ${extra}">${corpo}</div>`;
+      const btnVoltar = (acao, txt = 'Voltar') => `<button onclick="${acao}" class="text-xs font-bold text-slate-500 hover:text-slate-800"><i class="fa-solid fa-arrow-left mr-1"></i>${txt}</button>`;
+
+      function render() {
+        const sec = $('sec-isopor-inv'); if (!sec) return;
+        if (tela === 'cad') return sec.innerHTML = htmlCad();
+        if (tela === 'contar') { const inv = atualId && ler(atualId); if (inv && inv.status === 'andamento') return sec.innerHTML = htmlContar(inv); tela = 'inicio'; }
+        if (tela === 'lista') return sec.innerHTML = htmlLista();
+        if (tela === 'detalhe') { const inv = detId && ler(detId); if (inv) return sec.innerHTML = htmlDetalhe(inv); tela = 'lista'; return render(); }
+        sec.innerHTML = htmlInicio();
+      }
+
+      function htmlInicio() {
+        const ab = minhaAberta(), u = eu(), nCad = cadLer().length;
+        const aviso = ab ? (() => { const c = contas(ab); return `<div class="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center gap-3">
+            <div class="flex-1 min-w-[220px]"><p class="text-sm font-bold text-amber-900"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Você tem uma contagem de isopor em andamento</p>
+            <p class="text-xs text-amber-800 mt-0.5">Começou ${dt(ab.inicio)} às ${hr(ab.inicio)} · ${c.total - c.pend} de ${c.total} SKUs conferidos</p></div>
+            <button onclick="isopContinuar('${ab.id}')" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-bold"><i class="fa-solid fa-play mr-1"></i>Continuar contagem</button></div>`; })() : '';
+        const bt = (acao, ic, t, d, cls) => `<button onclick="${acao}" class="text-left rounded-xl border-2 ${cls} p-5 transition"><i class="fa-solid ${ic} text-2xl"></i><p class="mt-3 text-base font-bold text-slate-800">${t}</p><p class="text-xs text-slate-500 mt-1">${d}</p></button>`;
+        return `<div class="max-w-4xl space-y-5">${cartao(`
+          <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-cubes-stacked text-tbx-navy mr-2"></i>Inventário de Isopor</h3>
+          <p class="text-xs text-slate-500 mt-1">Conte por <b>pacote</b>: informe quantos pacotes tem de cada SKU e marque <b>meio pacote</b> quando houver metade de um pacote. As unidades são calculadas pelo cadastro. Fica salvo aqui, com o seu login (${esc(u.nome)}).</p>
+          ${aviso}
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5">
+            ${bt('isopNovo()', 'fa-play text-tbx-navy', 'Iniciar inventário', `${nCad} SKU(s) cadastrado(s).`, 'border-tbx-navy/20 hover:border-tbx-navy bg-blue-50/40')}
+            ${bt('isopVerLista()', 'fa-list-check text-slate-500', 'Ver inventários', 'Todos os inventários de isopor feitos: quem fez, data, horário e resultado.', 'border-slate-200 hover:border-slate-400 bg-white')}
+            ${bt("isopIr('cad')", 'fa-tags text-amber-600', 'Cadastro de isopor', 'SKUs e quantas unidades vêm em cada pacote.', 'border-amber-200 hover:border-amber-400 bg-amber-50/40')}
+          </div>`)}</div>`;
+      }
+
+      // ---------- CADASTRO ----------
+      function htmlCad() {
+        const l = cadLer().slice().sort((a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true })), ap = podeApagar();
+        const ed = cadEdit ? l.find(x => x.id === cadEdit) : null;
+        return `<div class="max-w-5xl space-y-5">${cartao(`${btnVoltar('isopInicio()')}
+          <h3 class="text-base font-bold text-slate-800 mt-3"><i class="fa-solid fa-tags text-amber-600 mr-2"></i>Cadastro de isopor</h3>
+          <p class="text-xs text-slate-500 mt-1">Cada SKU com a quantidade de unidades que vem em <b>1 pacote</b>. É daqui que o inventário tira a lista.</p>
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-3 mt-4 items-end">
+            <label class="md:col-span-3 text-xs font-bold text-slate-600">SKU *<input id="isop-c-sku" value="${esc(ed ? ed.sku : '')}" data-sem-corretor spellcheck="false" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono uppercase"></label>
+            <label class="md:col-span-5 text-xs font-bold text-slate-600">Descrição<input id="isop-c-desc" value="${esc(ed ? ed.descricao : '')}" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></label>
+            <label class="md:col-span-2 text-xs font-bold text-slate-600">Unidades por pacote *<input id="isop-c-qtd" type="number" min="1" step="any" inputmode="decimal" value="${ed ? esc(ed.qtdPacote) : ''}" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></label>
+            <div class="md:col-span-2 flex gap-2">${ed ? `<button onclick="isopCadCancelar()" class="px-3 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>` : ''}
+              <button onclick="isopCadSalvar()" class="flex-1 bg-tbx-navy hover:bg-blue-900 text-white px-4 py-2 rounded-lg text-sm font-bold">${ed ? 'Salvar' : 'Adicionar'}</button></div>
+          </div>
+          <details class="mt-4 rounded-lg border border-slate-200 p-3"><summary class="text-xs font-bold text-slate-600 cursor-pointer">Cadastrar vários de uma vez (colar lista)</summary>
+            <p class="text-xs text-slate-500 mt-2">Uma linha por SKU: <b>SKU</b>, <b>unidades por pacote</b> e, se quiser, <b>descrição</b> (separados por tab — copiado do Excel — ou ponto e vírgula). SKU que já existe é atualizado.</p>
+            <textarea id="isop-c-lista" rows="5" data-sem-corretor spellcheck="false" placeholder="ISO0001	50	Isopor 1L" class="mt-2 w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono"></textarea>
+            <button onclick="isopCadColar()" class="mt-2 bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-bold">Cadastrar lista</button></details>
+          <div class="overflow-x-auto mt-4">${l.length ? `<table class="w-full text-sm"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200"><th class="py-2 pr-3">SKU</th><th class="py-2 pr-3">Descrição</th><th class="py-2 pr-3 text-right">Unidades por pacote</th><th></th></tr></thead>
+            <tbody>${l.map(x => `<tr class="border-b border-slate-100"><td class="py-2 pr-3 font-mono font-bold">${esc(x.sku)}</td><td class="py-2 pr-3 text-slate-600">${esc(x.descricao)}</td><td class="py-2 pr-3 text-right font-bold">${fmtN(x.qtdPacote)}</td>
+              <td class="py-2 text-right whitespace-nowrap"><button onclick="isopCadEditar('${x.id}')" class="px-2 py-1 rounded text-xs font-bold text-tbx-navy hover:bg-blue-50">Editar</button>${ap ? `<button onclick="isopCadExcluir('${x.id}')" class="px-2 py-1 rounded text-xs font-bold text-rose-600 hover:bg-rose-50">Excluir</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="text-sm text-slate-400">Nenhum SKU cadastrado ainda.</p>'}</div>`)}</div>`;
+      }
+      function cadPor(sku) { return cadLer().find(x => norm(x.sku) === norm(sku)); }
+      window.isopCadSalvar = () => {
+        const sku = ($('isop-c-sku').value || '').trim().toUpperCase(), desc = ($('isop-c-desc').value || '').trim(), q = num($('isop-c-qtd').value);
+        if (!sku) { alert('Informe o SKU.'); return; }
+        if (!(q > 0)) { alert('Informe quantas unidades vêm em 1 pacote (maior que zero).'); return; }
+        const l = cadLer(), u = eu(), ja = l.find(x => norm(x.sku) === norm(sku) && x.id !== cadEdit);
+        if (ja) { alert(`O SKU ${sku} já está cadastrado.`); return; }
+        if (cadEdit) { const x = l.find(y => y.id === cadEdit); if (x) { const antes = x.qtdPacote; Object.assign(x, { sku, descricao: desc, qtdPacote: q, alteradoEm: new Date().toISOString(), alteradoPor: u.nome }); try { tbxLog(MOD, 'Editou cadastro', `${sku} · ${fmtN(antes)} → ${fmtN(q)} un./pacote`); } catch (e) {} } }
+        else { l.push({ id: 'iso_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), sku, descricao: desc, qtdPacote: q, criadoEm: new Date().toISOString(), por: u.nome }); try { tbxLog(MOD, 'Cadastrou SKU', `${sku} · ${fmtN(q)} un./pacote`); } catch (e) {} }
+        cadGravar(l); cadEdit = null; render(); setTimeout(() => { const s = $('isop-c-sku'); if (s) s.focus(); }, 30);
+      };
+      window.isopCadEditar = id => { cadEdit = id; render(); window.scrollTo(0, 0); };
+      window.isopCadCancelar = () => { cadEdit = null; render(); };
+      window.isopCadExcluir = id => {
+        const l = cadLer(), x = l.find(y => y.id === id); if (!x) return;
+        if (!confirm(`Excluir o SKU ${x.sku} do cadastro de isopor? (Os inventários já feitos continuam com ele.)`)) return;
+        cadGravar(l.filter(y => y.id !== id)); try { tbxLog(MOD, 'Excluiu do cadastro', x.sku); } catch (e) {} render();
+      };
+      window.isopCadColar = () => {
+        const linhas = String($('isop-c-lista').value || '').replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean);
+        const l = cadLer(), u = eu(); let novos = 0, atual = 0; const erros = [];
+        linhas.forEach((ln, i) => {
+          const c = ln.split(/\t|;/).map(x => x.trim());
+          const sku = (c[0] || '').toUpperCase(), q = num(c[1]), desc = c.slice(2).join(' ').trim();
+          if (!sku || /^sku$/i.test(sku)) return;
+          if (!(q > 0)) { erros.push(`linha ${i + 1} (${sku}): unidades por pacote inválida`); return; }
+          const x = l.find(y => norm(y.sku) === norm(sku));
+          if (x) { x.qtdPacote = q; if (desc) x.descricao = desc; x.alteradoEm = new Date().toISOString(); x.alteradoPor = u.nome; atual++; }
+          else { l.push({ id: 'iso_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) + i, sku, descricao: desc, qtdPacote: q, criadoEm: new Date().toISOString(), por: u.nome }); novos++; }
+        });
+        if (!novos && !atual) { alert('Nada para cadastrar.' + (erros.length ? '\n\n' + erros.join('\n') : '')); return; }
+        cadGravar(l); try { tbxLog(MOD, 'Cadastrou lista', `${novos} novo(s), ${atual} atualizado(s)`); } catch (e) {}
+        render(); alert(`${novos} SKU(s) cadastrado(s) e ${atual} atualizado(s).` + (erros.length ? '\n\nNão entraram:\n' + erros.join('\n') : ''));
+      };
+
+      // ---------- CONTAGEM ----------
+      const visivel = it => {
+        if (filtro === 'pend' && it.st) return false;
+        if (filtro !== 'todos' && filtro !== 'pend' && it.st !== filtro) return false;
+        if (busca) { const b = norm(busca); if (!norm(it.sku).includes(b) && !norm(it.descricao).includes(b)) return false; }
+        return true;
+      };
+      const proximaPend = (inv, depois = -1) => { const n = inv.itens.length; for (let k = 1; k <= n; k++) { const j = (depois + k) % n; if (!inv.itens[j].st && visivel(inv.itens[j])) return j; } return -1; };
+      function htmlLinha(it, i, prox) {
+        const cor = it.st === 'ok' ? 'bg-emerald-50' : it.st === 'nc' ? 'bg-slate-100' : '';
+        const res = it.st === 'ok' ? `<span class="text-emerald-700 font-bold">${pacTxt(it)} pacote(s) = ${fmtN(it.total)} un.</span>` : it.st === 'nc' ? '<span class="text-slate-600 font-bold">Não contado</span>' : '';
+        return `<div id="isop-l-${i}" class="grid grid-cols-12 items-center gap-x-2 gap-y-2 px-3 py-2.5 border-b border-slate-100 ${cor} ${prox ? 'ring-2 ring-inset ring-tbx-navy' : ''}">
+          <div class="col-span-12 md:col-span-4"><p class="font-mono text-sm font-bold text-slate-800">${esc(it.sku)}</p><p class="text-xs text-slate-500">${esc(it.descricao)}${it.descricao ? ' · ' : ''}${fmtN(it.qtdPacote)} un./pacote</p></div>
+          <div class="col-span-12 md:col-span-5 flex flex-wrap items-center gap-2">
+            <label class="text-xs font-bold text-slate-600">Pacotes <input id="isop-p-${i}" type="number" min="0" step="1" inputmode="numeric" value="${it.st === 'ok' ? esc(it.pacotes) : ''}" onkeydown="if (event.key === 'Enter') isopOk(${i})" oninput="isopPrevia(${i})" class="ml-1 w-20 border border-slate-300 rounded-lg px-2 py-1.5 text-sm text-right font-bold"></label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer select-none px-2 py-1.5 rounded-lg border border-slate-300 bg-white"><input id="isop-m-${i}" type="checkbox" ${it.st === 'ok' && it.meio ? 'checked' : ''} onchange="isopPrevia(${i})" class="w-4 h-4"> + meio pacote</label>
+            <span id="isop-v-${i}" class="text-xs text-slate-500"></span>
+          </div>
+          <div class="col-span-12 md:col-span-3 flex items-center justify-end gap-1.5">
+            <span class="text-xs mr-auto md:mr-1">${res}</span>
+            <button onclick="isopOk(${i})" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'ok' ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-700 border border-emerald-300 hover:bg-emerald-50'}">OK</button>
+            <button onclick="isopNc(${i})" title="Não contado" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'nc' ? 'bg-slate-600 text-white' : 'bg-white text-slate-500 border border-slate-300 hover:border-slate-500'}">NC</button>
+          </div></div>`;
+      }
+      function htmlContar(inv) {
+        const c = contas(inv), pct = c.total ? Math.round((c.total - c.pend) / c.total * 100) : 0, prox = proximaPend(inv);
+        const chip = (k, t, n) => `<button onclick="isopFiltro('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${filtro === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-300'}">${t} (${n})</button>`;
+        const linhas = inv.itens.map((it, i) => visivel(it) ? htmlLinha(it, i, i === prox) : '').join('');
+        return `<div class="max-w-6xl space-y-4">
+          ${cartao(`<div class="flex flex-wrap items-start gap-3">
+            <div class="flex-1 min-w-[240px]"><p class="text-base font-bold text-slate-800">Inventário de Isopor</p><p class="text-xs text-slate-500 mt-0.5">Responsável ${esc(inv.nome)} (${esc(inv.login)}) · começou ${dt(inv.inicio)} às ${hr(inv.inicio)}</p></div>
+            <button onclick="isopAbandonar()" class="px-4 py-2 rounded-lg text-sm font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-door-open mr-1"></i>Abandonar contagem</button>
+            <button onclick="isopFinalizar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white"><i class="fa-solid fa-flag-checkered mr-1"></i>Finalizar contagem</button></div>
+            <div class="mt-4 h-2.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
+            <p class="text-xs text-slate-600 mt-1.5"><b>${c.total - c.pend}</b> de <b>${c.total}</b> SKUs (${pct}%) · <span class="text-emerald-700 font-bold">${c.ok} contados</span> · <span class="font-bold">${c.nc} NC</span> · <span class="text-amber-700 font-bold">${c.pend} pendentes</span> · ${fmtN(c.pacotes)} pacote(s) = <b>${fmtN(c.unidades)} un.</b></p>`)}
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200">${chip('todos', 'Todos', c.total)}${chip('pend', 'Pendentes', c.pend)}${chip('ok', 'Contados', c.ok)}${chip('nc', 'NC', c.nc)}
+              <input value="${esc(busca)}" oninput="isopBuscar(this.value)" placeholder="Buscar SKU ou descrição" class="ml-auto w-full sm:w-64 border border-slate-300 rounded-lg px-3 py-1.5 text-xs"></div>
+            <div id="isop-linhas">${linhas || '<p class="p-6 text-center text-xs text-slate-400">Nenhum SKU neste filtro.</p>'}</div>
+          </div></div>`;
+      }
+      function lerCampos(inv, i) {
+        const it = inv.itens[i], p = $('isop-p-' + i), m = $('isop-m-' + i);
+        const raw = p ? String(p.value).trim() : '', meio = !!(m && m.checked);
+        if (raw === '' && !meio) return { erro: 'Informe quantos pacotes (pode ser 0 com meio pacote).' };
+        const pac = raw === '' ? 0 : Number(raw);
+        if (!Number.isInteger(pac) || pac < 0) return { erro: 'Pacotes deve ser um número inteiro (para metade, marque "meio pacote").' };
+        return { pacotes: pac, meio, total: (pac + (meio ? 0.5 : 0)) * Number(it.qtdPacote || 0) };
+      }
+      window.isopPrevia = i => { const inv = ler(atualId); if (!inv) return; const r = lerCampos(inv, i), el = $('isop-v-' + i); if (el) el.innerText = r.erro ? '' : `= ${fmtN(r.total)} un.`; };
+      function depois(inv, i) {
+        const sec = $('sec-isopor-inv'), y = window.scrollY; sec.innerHTML = htmlContar(inv); window.scrollTo(0, y);
+        const j = proximaPend(inv, i); const el = j >= 0 && $('isop-l-' + j);
+        if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => { const p = $('isop-p-' + j); if (p) p.focus({ preventScroll: true }); }, 250); }
+      }
+      window.isopOk = i => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render();
+        const r = lerCampos(inv, i); if (r.erro) { alert(r.erro); const p = $('isop-p-' + i); if (p) p.focus(); return; }
+        Object.assign(inv.itens[i], { st: 'ok', pacotes: r.pacotes, meio: r.meio, total: r.total, em: new Date().toISOString() }); delete inv.itens[i].auto;
+        gravar(inv); depois(inv, i);
+      };
+      window.isopNc = i => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render(); const it = inv.itens[i];
+        if (it.st === 'nc') { it.st = ''; delete it.em; } else { Object.assign(it, { st: 'nc', em: new Date().toISOString() }); delete it.pacotes; delete it.meio; delete it.total; }
+        delete it.auto; gravar(inv); depois(inv, i);
+      };
+      window.isopFiltro = k => { filtro = k; render(); };
+      window.isopBuscar = v => { busca = v; const inv = ler(atualId); if (!inv) return; const box = $('isop-linhas'), prox = proximaPend(inv);
+        if (box) box.innerHTML = inv.itens.map((it, i) => visivel(it) ? htmlLinha(it, i, i === prox) : '').join('') || '<p class="p-6 text-center text-xs text-slate-400">Nenhum SKU neste filtro.</p>'; };
+
+      // ---------- LISTA / DETALHE ----------
+      const tag = inv => inv.status === 'finalizado' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Finalizado</span>'
+        : inv.status === 'abandonado' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700">Abandonado (salvo)</span>'
+        : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Em andamento</span>';
+      function htmlLista() {
+        const l = todos(), u = eu();
+        return `<div class="max-w-6xl space-y-5">${cartao(`${btnVoltar('isopInicio()')}
+          <h3 class="text-base font-bold text-slate-800 mt-3"><i class="fa-solid fa-list-check text-slate-500 mr-2"></i>Inventários de isopor</h3>
+          ${l.length ? `<div class="overflow-x-auto mt-4"><table class="w-full text-xs"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200">
+            <th class="py-2 pr-3">Responsável</th><th class="py-2 pr-3">Data</th><th class="py-2 pr-3">Início</th><th class="py-2 pr-3">Fim</th><th class="py-2 pr-3">Duração</th>
+            <th class="py-2 pr-3 text-right">SKUs</th><th class="py-2 pr-3 text-right">Contados</th><th class="py-2 pr-3 text-right">NC</th><th class="py-2 pr-3 text-right">Pacotes</th><th class="py-2 pr-3 text-right">Unidades</th><th class="py-2 pr-3">Situação</th><th></th></tr></thead>
+            <tbody>${l.map(inv => { const c = contas(inv); return `<tr class="border-b border-slate-100 hover:bg-slate-50">
+              <td class="py-2 pr-3">${esc(inv.nome)}<br><span class="text-[10px] text-slate-400 font-mono">${esc(inv.login)}</span></td><td class="py-2 pr-3">${dt(inv.inicio)}</td><td class="py-2 pr-3">${hr(inv.inicio)}</td><td class="py-2 pr-3">${inv.fim ? hr(inv.fim) : '—'}</td><td class="py-2 pr-3">${inv.fim ? dur(inv.inicio, inv.fim) : '—'}</td>
+              <td class="py-2 pr-3 text-right font-bold">${c.total}</td><td class="py-2 pr-3 text-right text-emerald-700 font-bold">${c.ok}</td><td class="py-2 pr-3 text-right font-bold">${c.nc}</td><td class="py-2 pr-3 text-right">${fmtN(c.pacotes)}</td><td class="py-2 pr-3 text-right font-bold">${fmtN(c.unidades)}</td>
+              <td class="py-2 pr-3">${tag(inv)}</td><td class="py-2 text-right whitespace-nowrap">${inv.status === 'andamento' && inv.login === u.login ? `<button onclick="isopContinuar('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white mr-1">Continuar</button>` : ''}<button onclick="isopVer('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border border-slate-300 text-slate-700 hover:bg-white">Ver</button></td></tr>`; }).join('')}</tbody></table></div>`
+          : '<p class="text-sm text-slate-400 mt-4">Nenhum inventário de isopor ainda.</p>'}`)}</div>`;
+      }
+      function htmlDetalhe(inv) {
+        const c = contas(inv), ap = podeApagar();
+        const info = (r, v) => `<div><p class="text-[10px] font-bold uppercase text-slate-400">${r}</p><p class="text-sm font-bold text-slate-800">${v}</p></div>`;
+        const res = it => it.st === 'ok' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-emerald-600">Contado</span>' : it.st === 'nc' ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-slate-600">NC</span>${it.auto ? ' <span class="text-[10px] text-slate-400">no encerramento</span>' : ''}` : '<span class="text-[11px] text-amber-700 font-bold">Pendente</span>';
+        return `<div class="max-w-6xl space-y-5">${cartao(`<div class="flex flex-wrap items-center gap-2">${btnVoltar('isopVerLista()', 'Voltar para a lista')}
+            <button onclick="isopExportar('${inv.id}')" class="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><i class="fa-solid fa-file-excel mr-1"></i>Exportar Excel</button>
+            ${ap ? `<button onclick="isopExcluir('${inv.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash mr-1"></i>Excluir</button>` : ''}</div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+            ${info('Responsável', `${esc(inv.nome)} <span class="text-xs font-mono text-slate-400">${esc(inv.login)}</span>`)}${info('Data', dt(inv.inicio))}${info('Início', hr(inv.inicio))}${info('Fim', inv.fim ? hr(inv.fim) : '—')}
+            ${info('Duração', inv.fim ? dur(inv.inicio, inv.fim) : '—')}${info('Situação', inv.status === 'finalizado' ? 'Finalizado' : inv.status === 'abandonado' ? 'Abandonado (salvo)' : 'Em andamento')}
+            ${info('Resultado', `<span class="text-emerald-700">${c.ok} contados</span> · ${c.nc} NC${c.pend ? ` · <span class="text-amber-700">${c.pend} pend.</span>` : ''}`)}${info('Total', `${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.`)}
+          </div>
+          ${inv.ciente ? `<div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"><p class="font-bold mb-1"><i class="fa-solid fa-signature mr-1"></i>Declaração ao encerrar (${dt(inv.ciente.em)} ${hr(inv.ciente.em)})</p><p>${esc(inv.ciente.texto)}</p><p class="mt-1">Assinado: <b>${esc(inv.ciente.assinatura)}</b></p></div>` : ''}`)}
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-xs"><thead class="bg-slate-50"><tr class="text-left text-[10px] uppercase text-slate-500">
+            <th class="px-3 py-2">SKU</th><th class="px-3 py-2">Descrição</th><th class="px-3 py-2 text-right">Un./pacote</th><th class="px-3 py-2 text-right">Pacotes</th><th class="px-3 py-2 text-right">Unidades</th><th class="px-3 py-2">Resultado</th><th class="px-3 py-2">Conferido às</th></tr></thead>
+            <tbody>${inv.itens.map(it => `<tr class="border-t border-slate-100"><td class="px-3 py-1.5 font-mono font-bold">${esc(it.sku)}</td><td class="px-3 py-1.5">${esc(it.descricao)}</td><td class="px-3 py-1.5 text-right">${fmtN(it.qtdPacote)}</td>
+              <td class="px-3 py-1.5 text-right font-bold">${pacTxt(it)}</td><td class="px-3 py-1.5 text-right font-bold">${it.st === 'ok' ? fmtN(it.total) : '—'}</td><td class="px-3 py-1.5 whitespace-nowrap">${res(it)}</td><td class="px-3 py-1.5 text-slate-500">${it.em ? hr(it.em) : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+      }
+
+      // ---------- modais (finalizar / abandonar) ----------
+      function modal(html) {
+        let m = $('isop-modal');
+        if (!m) { m = document.createElement('div'); m.id = 'isop-modal'; m.className = 'fixed inset-0 z-[80] bg-slate-900/60 flex items-center justify-center p-4'; document.body.appendChild(m); }
+        m.innerHTML = `<div class="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">${html}</div>`; m.classList.remove('hidden');
+      }
+      const fecharModal = () => { const m = $('isop-modal'); if (m) { m.classList.add('hidden'); m.innerHTML = ''; } };
+      window.isopFecharModal = fecharModal;
+      window.isopNorm = norm;
+
+      window.isopAbrir = () => { if (tela === 'contar' && !(atualId && ler(atualId))) tela = 'inicio'; render(); };
+      window.isopInicio = () => { tela = 'inicio'; cadEdit = null; render(); };
+      window.isopIr = t => { tela = t; cadEdit = null; render(); };
+      window.isopNovo = () => {
+        const ab = minhaAberta();
+        if (ab) { alert('Você já tem uma contagem de isopor em andamento. Termine (finalize ou abandone) antes de começar outra.'); return isopContinuar(ab.id); }
+        const cad = cadLer().slice().sort((a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true }));
+        if (!cad.length) { alert('Cadastre os SKUs de isopor primeiro (Cadastro de isopor).'); tela = 'cad'; return render(); }
+        const u = eu(); if (!u.login) { alert('Entre com o seu login para fazer o inventário.'); return; }
+        if (!confirm(`Iniciar o inventário de isopor com ${cad.length} SKU(s) do cadastro?`)) return;
+        const inv = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), login: u.login, nome: u.nome, inicio: new Date().toISOString(), fim: null, status: 'andamento',
+          itens: cad.map(x => ({ sku: x.sku, descricao: x.descricao || '', qtdPacote: Number(x.qtdPacote) || 0, st: '' })) };
+        gravar(inv); try { tbxLog(MOD, 'Iniciou inventário', `${inv.itens.length} SKU(s)`); } catch (e) {}
+        atualId = inv.id; filtro = 'todos'; busca = ''; tela = 'contar'; render(); window.scrollTo(0, 0);
+        setTimeout(() => { const p = $('isop-p-0'); if (p) p.focus(); }, 50);
+      };
+      window.isopContinuar = id => {
+        const inv = ler(id); if (!inv || inv.status !== 'andamento') return render();
+        if (inv.login !== eu().login) { alert(`Esta contagem é de ${inv.nome}. Só quem começou pode continuar.`); return; }
+        atualId = id; filtro = 'todos'; busca = ''; tela = 'contar'; render();
+        const j = proximaPend(inv); const el = j >= 0 && $('isop-l-' + j); if (el) setTimeout(() => { el.scrollIntoView({ block: 'center' }); const p = $('isop-p-' + j); if (p) p.focus({ preventScroll: true }); }, 50);
+      };
+      window.isopFinalizar = () => {
+        const inv = ler(atualId); if (!inv) return; const pend = inv.itens.filter(it => !it.st), u = eu();
+        if (!pend.length) {
+          modal(`<div class="p-5"><p class="text-base font-bold text-slate-800">Finalizar contagem?</p><p class="text-sm text-slate-600 mt-2">Todos os ${inv.itens.length} SKUs foram conferidos.</p></div>
+            <div class="p-4 border-t border-slate-200 flex justify-end gap-2"><button onclick="isopFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Voltar</button>
+            <button onclick="isopFinalizarOk()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white">Sim, finalizar</button></div>`); return;
+        }
+        const texto = `Eu, ${u.nome || inv.nome}, estou ciente de que existem ${pend.length} SKU(s) sem contagem, que ficarão declarados como NÃO CONTADOS (NC).`;
+        window.__isopCiente = texto;
+        modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-slate-800"><i class="fa-solid fa-flag-checkered text-emerald-600 mr-1"></i>Deseja encerrar o inventário?</p>
+            <p class="text-sm text-slate-600 mt-2">Estes <b>${pend.length}</b> SKU(s) não foram contados e ficarão como <b>não contados (NC)</b>:</p></div>
+          <div class="px-5 py-3 max-h-56 overflow-y-auto bg-slate-50 border-b border-slate-200 text-xs font-mono text-slate-700 space-y-0.5">${pend.map(it => `<p>${esc(it.sku)}${it.descricao ? ' · ' + esc(it.descricao) : ''}</p>`).join('')}</div>
+          <div class="p-5 space-y-3"><div class="rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">${esc(texto)}</div>
+            <label class="block text-xs font-bold text-slate-600">Para assinar, digite <b>SEM CONTAGEM</b>
+              <input id="isop-assina" autocomplete="off" oninput="document.getElementById('isop-fin-btn').disabled = (window.isopNorm(this.value) !== 'sem contagem')" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase"></label></div>
+          <div class="p-4 border-t border-slate-200 flex justify-end gap-2"><button onclick="isopFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Voltar para a contagem</button>
+            <button id="isop-fin-btn" disabled onclick="isopFinalizarOk()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white disabled:opacity-40 disabled:cursor-not-allowed">Assinar e encerrar</button></div>`);
+        setTimeout(() => { const a = $('isop-assina'); if (a) a.focus(); }, 50);
+      };
+      window.isopFinalizarOk = () => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return fecharModal();
+        const pend = inv.itens.filter(it => !it.st), agora = new Date().toISOString();
+        if (pend.length) {
+          const a = $('isop-assina'); if (!a || norm(a.value) !== 'sem contagem') return;
+          pend.forEach(it => { it.st = 'nc'; it.auto = true; it.em = agora; });
+          inv.ciente = { texto: window.__isopCiente || '', assinatura: a.value.trim().toUpperCase(), em: agora, qtd: pend.length };
+        }
+        inv.status = 'finalizado'; inv.fim = agora; gravar(inv); const c = contas(inv);
+        try { tbxLog(MOD, 'Finalizou inventário', `${c.total} SKU(s): ${c.ok} contado(s), ${c.nc} NC${pend.length ? ` (${pend.length} sem contagem, declarado)` : ''} · ${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.`); } catch (e) {}
+        fecharModal(); atualId = null; detId = inv.id; tela = 'detalhe'; render(); window.scrollTo(0, 0);
+      };
+      window.isopAbandonar = () => {
+        const inv = ler(atualId); if (!inv) return; const c = contas(inv);
+        modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-slate-800"><i class="fa-solid fa-door-open text-rose-600 mr-1"></i>Abandonar contagem</p>
+            <p class="text-sm text-slate-600 mt-2">Você conferiu <b>${c.total - c.pend}</b> de <b>${c.total}</b> SKUs. O que fazer com o que já foi feito?</p></div>
+          <div class="p-5 space-y-3">
+            <button onclick="isopAbandonarSalvar()" class="w-full text-left rounded-xl border-2 border-slate-200 hover:border-tbx-navy p-4"><p class="text-sm font-bold text-slate-800"><i class="fa-solid fa-floppy-disk text-tbx-navy mr-1"></i>Salvar o que foi feito</p>
+              <p class="text-xs text-slate-500 mt-1">Fica registrado em "Ver inventários" como <b>abandonado</b>, com o que foi contado até agora.</p></button>
+            <div class="rounded-xl border-2 border-rose-200 p-4"><p class="text-sm font-bold text-rose-700"><i class="fa-solid fa-trash-can mr-1"></i>Sair sem salvar</p>
+              <p class="text-xs text-slate-500 mt-1">Apaga esta contagem: nada fica registrado. Para confirmar, digite <b>SAIR SEM SALVAR</b>.</p>
+              <div class="flex gap-2 mt-2"><input id="isop-sair" autocomplete="off" oninput="document.getElementById('isop-sair-btn').disabled = (window.isopNorm(this.value) !== 'sair sem salvar')" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase">
+                <button id="isop-sair-btn" disabled onclick="isopAbandonarDescartar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-rose-600 text-white disabled:opacity-40 disabled:cursor-not-allowed">Sair sem salvar</button></div></div></div>
+          <div class="p-4 border-t border-slate-200 flex justify-end"><button onclick="isopFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Voltar para a contagem</button></div>`);
+      };
+      window.isopAbandonarSalvar = () => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return fecharModal();
+        inv.status = 'abandonado'; inv.fim = new Date().toISOString(); gravar(inv); const c = contas(inv);
+        try { tbxLog(MOD, 'Abandonou inventário (salvou o que foi feito)', `${c.total - c.pend} de ${c.total} SKU(s) conferido(s)`); } catch (e) {}
+        fecharModal(); atualId = null; tela = 'lista'; render(); window.scrollTo(0, 0);
+      };
+      window.isopAbandonarDescartar = () => {
+        const inv = ler(atualId), a = $('isop-sair'); if (!inv || !a || norm(a.value) !== 'sair sem salvar') return;
+        localStorage.removeItem(PRE + inv.id); try { tbxLog(MOD, 'Abandonou inventário sem salvar', `${inv.itens.length} SKU(s)`); } catch (e) {}
+        fecharModal(); atualId = null; tela = 'inicio'; render(); window.scrollTo(0, 0);
+      };
+      window.isopVerLista = () => { tela = 'lista'; render(); };
+      window.isopVer = id => { detId = id; tela = 'detalhe'; render(); window.scrollTo(0, 0); };
+      window.isopExportar = id => {
+        const inv = ler(id); if (!inv) return; if (!window.XLSX) { alert('Não foi possível gerar o Excel agora.'); return; }
+        const linhas = inv.itens.map(it => ({ 'SKU': it.sku, 'Descrição': it.descricao, 'Unidades por pacote': it.qtdPacote, 'Pacotes inteiros': it.st === 'ok' ? it.pacotes : '', 'Meio pacote': it.st === 'ok' ? (it.meio ? 'Sim' : 'Não') : '',
+          'Pacotes (total)': it.st === 'ok' ? (it.pacotes || 0) + (it.meio ? 0.5 : 0) : '', 'Unidades': it.st === 'ok' ? it.total : '', 'Resultado': it.st === 'ok' ? 'Contado' : it.st === 'nc' ? 'NC' + (it.auto ? ' (no encerramento)' : '') : 'Pendente', 'Conferido em': it.em ? `${dt(it.em)} ${hr(it.em)}` : '' }));
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), 'Isopor');
+        const cab = [['Inventário de Isopor'], ['Responsável', `${inv.nome} (${inv.login})`], ['Início', `${dt(inv.inicio)} ${hr(inv.inicio)}`], ['Fim', inv.fim ? `${dt(inv.fim)} ${hr(inv.fim)}` : '—'], ['Situação', inv.status]];
+        if (inv.ciente) cab.push(['Declaração', inv.ciente.texto], ['Assinatura', inv.ciente.assinatura]);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cab), 'Resumo');
+        XLSX.writeFile(wb, `Inventario_isopor_${(inv.inicio || '').slice(0, 10)}.xlsx`);
+      };
+      window.isopExcluir = id => {
+        const inv = ler(id); if (!inv) return;
+        if (!confirm(`Excluir o inventário de isopor de ${inv.nome} (${dt(inv.inicio)})? Não dá para desfazer.`)) return;
+        localStorage.removeItem(PRE + id); try { tbxLog(MOD, 'Excluiu inventário', `${inv.nome} · ${dt(inv.inicio)}`); } catch (e) {}
+        tela = 'lista'; render();
+      };
     })();
 
     // CHECKLIST PORTA-PALETE: qualquer usuário registra irregularidades (posição + foto de antes + foto de depois + motivo), com login, data/hora e turno.
@@ -9826,7 +10165,7 @@
       const BLOQ = ['amExcluir', 'dcExcluir', 'deleteColaborador', 'dpExcluir', 'lcExcluir', 'sgExcluir', 'removerProdutoCadastro', 'removerDesconsideracao', 'invApagarFeito', 'invApagarLinha', 'invApagarPosicao', 'invSisApagar',
         'rncExcluir', 'oriExcluir', 'excluirTreinamento', 'excluirGrupoTreinamento', 'excluirTreinamentoAplicado', 'resultadoAvaliacaoExcluir', 'cadRncExcluir', 'cadSetorExcluir', 'pesquisaExcluirFolheto', 'cancelarAgendamento',
         'colaboradorRemoverFoto', 'docFotosRemover', 'rncApFotoRemover', 'oriApFotoRemover', 'fotosAplicacaoRemover', 'removerInstanciaModulo',
-        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'indPrintExcluir', 'relExcluir', 'almoxExcluir', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
+        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'indPrintExcluir', 'relExcluir', 'almoxExcluir', 'isopExcluir', 'isopCadExcluir', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
       const pode = () => { try { const u = window.usrSessao && usrSessao(); return !!u && u.login === DONO; } catch (e) { return false; } };
       window.tbxPodeApagar = pode;
       const CSS = 'html:not(.tbx-pode-apagar) :is(' + BLOQ.map(n => '[onclick*="' + n + '("]').join(',') + '){display:none !important}';
@@ -9858,7 +10197,7 @@
     // outra pessoa, é registrado na tela dela). Fica um registro por dia na nuvem: tbx_log_AAAA-MM-DD.
     (function () {
       const PREF = 'tbx_log_';
-      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_almoxinv_|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
+      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_almoxinv_|tbx_isoporinv_|tbx_isopor_cad$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
       const NOMES = { tbx_inventarios: 'Inventário', tbx_inventarios_removidos: 'Inventário (excluídos)', tbx_colaboradores: 'Colaboradores', tbx_depositos: 'Depósitos', tbx_setores: 'Setores',
         tbx_transportadoras: 'Transportadoras', tbx_produtos_historico: 'Cadastro de Produtos', tbx_segregados: 'Segregados', tbx_avarias: 'Avarias', tbx_admat: 'ADM.AT', tbx_movimentos: 'Controle de Inventário',
         tbx_movements: 'Movimentações', tbx_ajustes_saldo: 'Ajuste de saldo', tbx_inventory: 'Estoque', tbx_pp_contagens: 'Porta-palete', tbx_pp_sistema: 'Porta-palete (dados do sistema)', tbx_mural: 'Mural',
