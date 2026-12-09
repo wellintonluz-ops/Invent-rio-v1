@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261208-180000">
+  <meta name="tbx-versao" content="20261209-100000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -384,6 +384,11 @@
         <button onclick="switchTab('depositos')" id="nav-depositos" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-all duration-200 bg-white/10 text-white">
           <i class="fa-solid fa-warehouse w-5 h-5 mr-3 flex items-center justify-center text-tbx-redlight"></i>
           <span class="sidebar-label">Inventário</span>
+        </button>
+
+        <button onclick="switchTab('almox-inv')" id="nav-almox-inv" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
+          <i class="fa-solid fa-box-archive w-5 h-5 mr-3 flex items-center justify-center text-sky-300"></i>
+          <span class="sidebar-label">Inventário Almoxarifado</span>
         </button>
 
         <button onclick="switchTab('checklist-pp')" id="nav-checklist-pp" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
@@ -1789,6 +1794,7 @@
       <section id="sec-inventarios-feitos" class="hidden"></section>
       <section id="sec-checklist-pp" class="hidden"></section>
       <section id="sec-relato-div" class="hidden"></section>
+      <section id="sec-almox-inv" class="hidden"></section>
 
       <!-- SECTION 3: OPÇÕES -->
       <section id="sec-opcoes" class="hidden">
@@ -2801,7 +2807,7 @@
       window.usrPode = function (tab) {
         const s = sessao();
         if (!s) return location.hash === '#nuvem-teste';
-        if (tab === 'depositos' || tab === 'checklist-pp' || tab === 'relato-div' || ehAdm(s.login)) return true;   // Checklist porta-palete e Relatar divergência: todos
+        if (tab === 'depositos' || tab === 'checklist-pp' || tab === 'relato-div' || tab === 'almox-inv' || ehAdm(s.login)) return true;   // Checklist porta-palete, Relatar divergência e Inventário Almoxarifado: todos
         if (tab === 'usuarios') return false;
         const r = ler()[s.login], t = (r && r.telas) || {};
         if (tab === 'controle-inventario') return t['controle-inventario'] === true || t['inventarios-feitos'] === true;
@@ -4151,7 +4157,7 @@
       if (invTrava() && !invRestaurando) { invAviso(); return; }
       if (tabId === 'inventarios-feitos') { window.visAba = 'feitos'; tabId = 'controle-inventario'; }
       if (window.usrPode && !usrPode(tabId)) return;
-      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp', 'relato-div'];
+      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp', 'relato-div', 'almox-inv'];
       const titles = {
         'depositos': 'Inventário',
         'controle-inventario': 'Visualização de Inventário',
@@ -4168,6 +4174,7 @@
         'inventarios-feitos': 'Inventários feitos',
         'checklist-pp': 'Checklist porta-palete',
         'relato-div': 'Relatar divergência',
+        'almox-inv': 'Inventário Almoxarifado',
         'inv-chp': 'Inventário CHP'
       };
 
@@ -4198,9 +4205,422 @@
       if (tabId === 'usuarios') usrRender();
       if (tabId === 'checklist-pp' && window.ppckAbrir) ppckAbrir();
       if (tabId === 'relato-div') relRender();
+      if (tabId === 'almox-inv' && window.almoxAbrir) almoxAbrir();
       if (tabId === 'inv-chp' && window.ichpAbrir) ichpAbrir();
       try { invAplicarTrava(); } catch (e) {}   // calculadora aparece também no Inventário CHP
     }
+
+    // INVENTÁRIO ALMOXARIFADO — tela independente (não mexe em nenhum outro depósito ou inventário).
+    // Cada inventário fica numa chave própria (cada um sobe sozinho para a nuvem, sem misturar com o de outra pessoa):
+    //   tbx_almoxinv_<id> = { id, tipo: 'interno'|'externo', login, nome, inicio, fim, status: 'andamento'|'finalizado'|'abandonado',
+    //     itens: [{ codigo, descricao, endereco, qtd, st: ''|'ok'|'nc'|'x', em, fis: { codigo, descricao, endereco, qtd }, campos: ['qtd', ...], obs, auto }],
+    //     ciente: { texto, assinatura, em, qtd } }      (ciente = declaração assinada ao encerrar com posições sem contagem)
+    (function () {
+      const PRE = 'tbx_almoxinv_', MOD = 'Inventário almoxarifado';
+      const TIPOS = { interno: 'Almoxarifado interno', externo: 'Almoxarifado externo' };
+      const CAMPOS = [['codigo', 'Código'], ['descricao', 'Descrição'], ['endereco', 'Endereço'], ['qtd', 'Quantidade']];
+      const ST = { ok: ['OK', 'bg-emerald-50', 'text-emerald-700', 'bg-emerald-600'], nc: ['NC', 'bg-slate-100', 'text-slate-600', 'bg-slate-600'], x: ['X', 'bg-rose-50', 'text-rose-700', 'bg-rose-600'] };
+      const $ = id => document.getElementById(id);
+      const esc = t => escHtml(t == null ? '' : String(t));
+      const norm = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const eu = () => { try { const s = usrSessao(); return s ? { login: s.login || '', nome: s.nome || s.login || '' } : { login: '', nome: '' }; } catch (e) { return { login: '', nome: '' }; } };
+      const dt = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString('pt-BR') : '—'; };
+      const hr = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+      const dur = (a, b) => { const m = Math.round((new Date(b) - new Date(a)) / 60000); return !a || !b || isNaN(m) ? '—' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+      const fmtQ = v => v == null || v === '' ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+      const ler = id => { try { return JSON.parse(localStorage.getItem(PRE + id)); } catch (e) { return null; } };
+      const gravar = inv => localStorage.setItem(PRE + inv.id, JSON.stringify(inv));
+      function todos() {
+        const out = [];
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PRE)) { const v = ler(k.slice(PRE.length)); if (v && v.id && Array.isArray(v.itens)) out.push(v); } }
+        return out.sort((a, b) => (b.inicio || '').localeCompare(a.inicio || ''));
+      }
+      const minhaAberta = () => { const u = eu(); return todos().find(x => x.status === 'andamento' && x.login && x.login === u.login) || null; };
+      const contas = inv => { const c = { ok: 0, nc: 0, x: 0, pend: 0, total: inv.itens.length }; inv.itens.forEach(it => { if (it.st) c[it.st]++; else c.pend++; }); return c; };
+      const num = v => {
+        let s = String(v == null ? '' : v).trim().replace(/\s/g, '');
+        if (!s) return null;
+        if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(',', '.');
+        const n = Number(s); return isFinite(n) ? n : null;
+      };
+
+      // Lê o que foi colado da tela do sistema (Código · Descrição · Depósito · Endereço · Est. Seg. · QTD · Ações) e fica só com Código, Descrição, Endereço e QTD.
+      const CAB = /^(codigo|descricao|deposito|endereco|est\.? ?seg\.?|estoque seguranca|qtd\.?|quantidade|acoes|editar|excluir|editar excluir)$/;
+      function interpretar(txt) {
+        const linhas = String(txt || '').replace(/\r/g, '').replace(/ /g, ' ').split('\n').filter(l => l.trim());
+        let rows = [], idx = { codigo: 0, descricao: 1, deposito: 2, endereco: 3, qtd: 5 };
+        if (!linhas.length) return { itens: [], ignoradas: 0 };
+        const comTab = linhas.filter(l => l.includes('\t')).length >= linhas.length * 0.5;
+        if (comTab) {
+          rows = linhas.map(l => l.split('\t').map(c => c.trim()));
+          const cab = rows.find(r => r.some(c => norm(c) === 'codigo') && r.some(c => /^qtd|^quant/.test(norm(c))));
+          if (cab) {
+            const ach = re => cab.findIndex(c => re.test(norm(c)));
+            const m = { codigo: ach(/^codigo$/), descricao: ach(/^descri/), deposito: ach(/^deposito/), endereco: ach(/^endere/), qtd: ach(/^qtd|^quant/) };
+            Object.keys(m).forEach(k => { if (m[k] >= 0) idx[k] = m[k]; });
+          }
+          rows = rows.filter(r => !(r.length && r.filter(c => c).every(c => CAB.test(norm(c)))));
+        } else {
+          const tk = linhas.map(l => l.trim()).filter(t => !CAB.test(norm(t)));
+          if (tk.length % 6 !== 0) return { itens: [], ignoradas: 0, erro: 'Não consegui separar as colunas. Copie a tabela inteira (selecione do título "CÓDIGO" até a última linha) e cole de novo.' };
+          for (let i = 0; i < tk.length; i += 6) rows.push(tk.slice(i, i + 6));
+        }
+        const itens = []; let ignoradas = 0;
+        rows.forEach(r => {
+          const codigo = (r[idx.codigo] || '').trim(), q = num(r[idx.qtd]);
+          if (!codigo || q == null || CAB.test(norm(codigo))) { ignoradas++; return; }
+          itens.push({ codigo, descricao: (r[idx.descricao] || '').trim(), deposito: (r[idx.deposito] || '').trim(), endereco: (r[idx.endereco] || '').trim(), qtd: q });
+        });
+        return { itens, ignoradas };
+      }
+
+      let tela = 'inicio', tipoSel = '', previa = null, atualId = null, filtro = 'todos', busca = '', detId = null, detFiltro = 'todos', xIdx = null;
+
+      function render() {
+        const sec = $('sec-almox-inv'); if (!sec) return;
+        if (tela === 'tipo') return sec.innerHTML = htmlTipo();
+        if (tela === 'colar') { sec.innerHTML = htmlColar(); almoxPrevia(); return; }
+        if (tela === 'contar') { const inv = atualId && ler(atualId); if (inv && inv.status === 'andamento') return sec.innerHTML = htmlContar(inv); tela = 'inicio'; }
+        if (tela === 'lista') return sec.innerHTML = htmlLista();
+        if (tela === 'detalhe') { const inv = detId && ler(detId); if (inv) return sec.innerHTML = htmlDetalhe(inv); tela = 'lista'; return render(); }
+        sec.innerHTML = htmlInicio();
+      }
+      const cartao = (corpo, extra = '') => `<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 ${extra}">${corpo}</div>`;
+      const btnVoltar = (acao, txt = 'Voltar') => `<button onclick="${acao}" class="text-xs font-bold text-slate-500 hover:text-slate-800"><i class="fa-solid fa-arrow-left mr-1"></i>${txt}</button>`;
+
+      function htmlInicio() {
+        const ab = minhaAberta(), u = eu();
+        const aviso = ab ? (() => { const c = contas(ab); return `<div class="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center gap-3">
+            <div class="flex-1 min-w-[220px]"><p class="text-sm font-bold text-amber-900"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Você tem uma contagem em andamento</p>
+            <p class="text-xs text-amber-800 mt-0.5">${esc(TIPOS[ab.tipo])} · começou ${dt(ab.inicio)} às ${hr(ab.inicio)} · ${c.total - c.pend} de ${c.total} contados</p></div>
+            <button onclick="almoxContinuar('${ab.id}')" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-bold"><i class="fa-solid fa-play mr-1"></i>Continuar contagem</button></div>`; })() : '';
+        return `<div class="max-w-3xl space-y-5">${cartao(`
+          <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-box-archive text-tbx-navy mr-2"></i>Inventário Almoxarifado</h3>
+          <p class="text-xs text-slate-500 mt-1">Cole a lista do sistema e confira produto por produto: <b>OK</b> (está certo), <b>NC</b> (não contado) ou <b>X</b> (divergente). Fica salvo aqui, com o seu login (${esc(u.nome)}).</p>
+          ${aviso}
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
+            <button onclick="almoxNovo()" class="text-left rounded-xl border-2 border-tbx-navy/20 hover:border-tbx-navy bg-blue-50/40 p-5 transition">
+              <i class="fa-solid fa-play text-2xl text-tbx-navy"></i><p class="mt-3 text-base font-bold text-slate-800">Iniciar inventário</p><p class="text-xs text-slate-500 mt-1">Escolher interno ou externo, colar a lista e contar.</p></button>
+            <button onclick="almoxVerLista()" class="text-left rounded-xl border-2 border-slate-200 hover:border-slate-400 bg-white p-5 transition">
+              <i class="fa-solid fa-list-check text-2xl text-slate-500"></i><p class="mt-3 text-base font-bold text-slate-800">Ver inventários</p><p class="text-xs text-slate-500 mt-1">O que já foi inventariado: quem fez, data, horário e resultado.</p></button>
+          </div>`)}</div>`;
+      }
+
+      function htmlTipo() {
+        const u = eu();
+        const op = (k, ic) => `<button onclick="almoxEscolherTipo('${k}')" class="text-left rounded-xl border-2 border-slate-200 hover:border-tbx-navy p-5 transition"><i class="fa-solid ${ic} text-2xl text-tbx-navy"></i><p class="mt-3 text-base font-bold text-slate-800">${TIPOS[k]}</p></button>`;
+        return `<div class="max-w-3xl space-y-5">${cartao(`${btnVoltar('almoxInicio()')}
+          <h3 class="text-base font-bold text-slate-800 mt-3">Qual almoxarifado você vai inventariar?</h3>
+          <p class="text-xs text-slate-500 mt-1">Responsável: <b>${esc(u.nome)}</b> (${esc(u.login)})</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">${op('interno', 'fa-warehouse')}${op('externo', 'fa-truck-ramp-box')}</div>`)}</div>`;
+      }
+
+      function htmlColar() {
+        return `<div class="max-w-5xl space-y-5">${cartao(`${btnVoltar("almoxIr('tipo')")}
+          <div class="flex flex-wrap items-baseline gap-2 mt-3"><h3 class="text-base font-bold text-slate-800">Cole a lista do sistema</h3><span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-tbx-navy">${esc(TIPOS[tipoSel])}</span></div>
+          <p class="text-xs text-slate-500 mt-1">No sistema, selecione a tabela inteira (do título <b>CÓDIGO</b> até a última linha), copie (Ctrl+C) e cole aqui (Ctrl+V). Pode colar várias páginas, uma embaixo da outra. Ficam só <b>Código, Descrição, Endereço e QTD</b> (dados do sistema); o resto é descartado.</p>
+          <textarea id="almox-colar" data-sem-corretor spellcheck="false" oninput="almoxPrevia()" rows="6" placeholder="Cole aqui..." class="mt-3 w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono">${esc(previa ? previa.txt : '')}</textarea>
+          <div id="almox-previa" class="mt-4"></div>`)}</div>`;
+      }
+
+      function htmlPrevia(r) {
+        if (r.erro) return `<p class="text-sm text-rose-600 font-semibold">${esc(r.erro)}</p>`;
+        if (!r.itens.length) return '<p class="text-xs text-slate-400 italic">Nada para mostrar ainda.</p>';
+        const outro = r.itens.filter(it => it.deposito && (tipoSel === 'interno' ? /extern/ : /intern/).test(norm(it.deposito))).length;
+        const chaves = {}; r.itens.forEach(it => { const k = norm(it.codigo) + '|' + norm(it.endereco); chaves[k] = (chaves[k] || 0) + 1; });
+        const dup = Object.values(chaves).filter(n => n > 1).reduce((a, n) => a + n - 1, 0);
+        const avisos = [
+          outro ? `<b>${outro}</b> linha(s) são do depósito ${tipoSel === 'interno' ? '<b>externo</b>' : '<b>interno</b>'}, mas você escolheu ${esc(TIPOS[tipoSel])}. Confira se colou a lista certa.` : '',
+          dup ? `<b>${dup}</b> linha(s) repetida(s) (mesmo código e endereço).` : '',
+          r.ignoradas ? `${r.ignoradas} linha(s) sem código ou sem quantidade foram ignoradas.` : ''
+        ].filter(Boolean);
+        const mostra = r.itens.slice(0, 300);
+        return `${avisos.length ? `<div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 space-y-1">${avisos.map(a => `<p><i class="fa-solid fa-circle-exclamation mr-1"></i>${a}</p>`).join('')}</div>` : ''}
+          <div class="flex flex-wrap items-center gap-3 mb-2"><p class="text-sm font-bold text-slate-700">${r.itens.length} produto(s) encontrados</p>
+            <button onclick="almoxComecar()" class="ml-auto bg-tbx-navy hover:bg-blue-900 text-white px-5 py-2.5 rounded-lg text-sm font-bold"><i class="fa-solid fa-play mr-2"></i>Iniciar contagem</button></div>
+          <div class="border border-slate-200 rounded-lg overflow-auto max-h-[420px]"><table class="w-full text-xs"><thead class="bg-slate-50 sticky top-0"><tr class="text-left text-[10px] uppercase text-slate-500">
+            <th class="px-3 py-2">Código</th><th class="px-3 py-2">Descrição</th><th class="px-3 py-2">Endereço</th><th class="px-3 py-2 text-right">QTD</th></tr></thead>
+            <tbody>${mostra.map(it => `<tr class="border-t border-slate-100"><td class="px-3 py-1.5 font-mono font-bold">${esc(it.codigo)}</td><td class="px-3 py-1.5">${esc(it.descricao)}</td><td class="px-3 py-1.5 font-mono">${esc(it.endereco)}</td><td class="px-3 py-1.5 text-right font-bold">${fmtQ(it.qtd)}</td></tr>`).join('')}</tbody></table>
+            ${r.itens.length > mostra.length ? `<p class="px-3 py-2 text-xs text-slate-400">… e mais ${r.itens.length - mostra.length}.</p>` : ''}</div>`;
+      }
+
+      const linhaVisivel = (it, i) => {
+        if (filtro === 'pend' && it.st) return false;
+        if (filtro !== 'todos' && filtro !== 'pend' && it.st !== filtro) return false;
+        if (busca) { const b = norm(busca); if (!norm(it.codigo).includes(b) && !norm(it.endereco).includes(b) && !norm(it.descricao).includes(b)) return false; }
+        return true;
+      };
+      function htmlLinha(it, i, proxima) {
+        const s = it.st ? ST[it.st] : null;
+        const bt = (st, txt, cor) => `<button onclick="almoxMarcar(${i}, '${st}')" title="${st === 'ok' ? 'Código, descrição, endereço e quantidade estão corretos' : st === 'nc' ? 'Não contado' : 'Algo está divergente'}" class="w-11 h-9 rounded-lg text-sm font-black border transition ${it.st === st ? cor + ' text-white border-transparent' : 'bg-white text-slate-500 border-slate-300 hover:border-slate-500'}">${txt}</button>`;
+        const corr = it.st === 'x' && it.fis ? `<div class="col-span-12 order-last text-[11px] text-rose-700 bg-rose-50 rounded px-2 py-1 mt-1">${(it.campos || []).map(k => `<b>${CAMPOS.find(c => c[0] === k)[1]}:</b> ${esc(k === 'qtd' ? fmtQ(it[k]) : it[k])} → <b>${esc(k === 'qtd' ? fmtQ(it.fis[k]) : it.fis[k])}</b>`).join(' · ')}${it.obs ? ` · <i>${esc(it.obs)}</i>` : ''}</div>` : '';
+        return `<div id="almox-l-${i}" class="grid grid-cols-12 items-center gap-x-2 gap-y-1 px-3 py-2 border-b border-slate-100 ${s ? s[1] : ''} ${proxima ? 'ring-2 ring-inset ring-tbx-navy' : ''}">
+          <div class="col-span-6 md:col-span-2 font-mono text-xs font-bold text-slate-800 break-all">${esc(it.codigo)}</div>
+          <div class="col-span-6 md:col-span-2 md:order-3 font-mono text-xs text-slate-600 text-right md:text-left">${esc(it.endereco)}</div>
+          <div class="col-span-9 md:col-span-4 md:order-2 text-xs text-slate-600">${esc(it.descricao)}</div>
+          <div class="col-span-3 md:col-span-1 md:order-4 text-right text-base font-black text-slate-800">${fmtQ(it.qtd)}</div>
+          <div class="col-span-12 md:col-span-3 md:order-5 flex justify-end gap-1.5">${bt('ok', 'OK', 'bg-emerald-600')}${bt('nc', 'NC', 'bg-slate-600')}${bt('x', 'X', 'bg-rose-600')}</div>
+          ${corr}</div>`;
+      }
+      const proximaPend = (inv, depois = -1) => { const n = inv.itens.length; for (let k = 1; k <= n; k++) { const j = (depois + k) % n; if (!inv.itens[j].st && linhaVisivel(inv.itens[j], j)) return j; } return -1; };
+      function htmlContar(inv) {
+        const c = contas(inv), pct = c.total ? Math.round((c.total - c.pend) / c.total * 100) : 0, prox = proximaPend(inv);
+        const chip = (k, txt, n) => `<button onclick="almoxFiltro('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${filtro === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-300'}">${txt} (${n})</button>`;
+        const linhas = inv.itens.map((it, i) => linhaVisivel(it, i) ? htmlLinha(it, i, i === prox) : '').join('');
+        return `<div class="max-w-6xl space-y-4">
+          ${cartao(`<div class="flex flex-wrap items-start gap-3">
+            <div class="flex-1 min-w-[240px]"><p class="text-base font-bold text-slate-800">${esc(TIPOS[inv.tipo])}</p>
+              <p class="text-xs text-slate-500 mt-0.5">Responsável ${esc(inv.nome)} (${esc(inv.login)}) · começou ${dt(inv.inicio)} às ${hr(inv.inicio)}</p></div>
+            <button onclick="almoxAbandonar()" class="px-4 py-2 rounded-lg text-sm font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-door-open mr-1"></i>Abandonar contagem</button>
+            <button onclick="almoxFinalizar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white"><i class="fa-solid fa-flag-checkered mr-1"></i>Finalizar contagem</button></div>
+            <div class="mt-4 h-2.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
+            <p class="text-xs text-slate-600 mt-1.5"><b>${c.total - c.pend}</b> de <b>${c.total}</b> conferidos (${pct}%) · <span class="text-emerald-700 font-bold">${c.ok} OK</span> · <span class="text-slate-600 font-bold">${c.nc} NC</span> · <span class="text-rose-700 font-bold">${c.x} divergentes</span> · <span class="text-amber-700 font-bold">${c.pend} pendentes</span></p>`)}
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200">
+              ${chip('todos', 'Todos', c.total)}${chip('pend', 'Pendentes', c.pend)}${chip('ok', 'OK', c.ok)}${chip('nc', 'NC', c.nc)}${chip('x', 'Divergentes', c.x)}
+              <input id="almox-busca" value="${esc(busca)}" oninput="almoxBuscar(this.value)" placeholder="Buscar código, endereço ou descrição" class="ml-auto w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-1.5 text-xs">
+            </div>
+            <div class="hidden md:grid grid-cols-12 gap-x-2 px-3 py-2 text-[10px] font-bold uppercase text-slate-500 bg-slate-50 border-b border-slate-200">
+              <div class="col-span-2">Código</div><div class="col-span-4">Descrição</div><div class="col-span-2">Endereço</div><div class="col-span-1 text-right">QTD</div><div class="col-span-3 text-right pr-1">OK · NC · X</div></div>
+            <div id="almox-linhas">${linhas || '<p class="p-6 text-center text-xs text-slate-400">Nenhum produto neste filtro.</p>'}</div>
+          </div></div>`;
+      }
+
+      function htmlLista() {
+        const l = todos(), u = eu();
+        const tag = inv => inv.status === 'finalizado' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Finalizado</span>'
+          : inv.status === 'abandonado' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700">Abandonado (salvo)</span>'
+          : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Em andamento</span>';
+        return `<div class="max-w-6xl space-y-5">${cartao(`${btnVoltar('almoxInicio()')}
+          <h3 class="text-base font-bold text-slate-800 mt-3"><i class="fa-solid fa-list-check text-slate-500 mr-2"></i>Inventários do almoxarifado</h3>
+          ${l.length ? `<div class="overflow-x-auto mt-4"><table class="w-full text-xs"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200">
+            <th class="py-2 pr-3">Almoxarifado</th><th class="py-2 pr-3">Responsável</th><th class="py-2 pr-3">Data</th><th class="py-2 pr-3">Início</th><th class="py-2 pr-3">Fim</th><th class="py-2 pr-3">Duração</th>
+            <th class="py-2 pr-3 text-right">Itens</th><th class="py-2 pr-3 text-right">OK</th><th class="py-2 pr-3 text-right">NC</th><th class="py-2 pr-3 text-right">X</th><th class="py-2 pr-3">Situação</th><th></th></tr></thead>
+            <tbody>${l.map(inv => { const c = contas(inv); return `<tr class="border-b border-slate-100 hover:bg-slate-50">
+              <td class="py-2 pr-3 font-bold text-slate-700">${esc(TIPOS[inv.tipo] || inv.tipo)}</td><td class="py-2 pr-3">${esc(inv.nome)}<br><span class="text-[10px] text-slate-400 font-mono">${esc(inv.login)}</span></td>
+              <td class="py-2 pr-3">${dt(inv.inicio)}</td><td class="py-2 pr-3">${hr(inv.inicio)}</td><td class="py-2 pr-3">${inv.fim ? hr(inv.fim) : '—'}</td><td class="py-2 pr-3">${inv.fim ? dur(inv.inicio, inv.fim) : '—'}</td>
+              <td class="py-2 pr-3 text-right font-bold">${c.total}</td><td class="py-2 pr-3 text-right text-emerald-700 font-bold">${c.ok}</td><td class="py-2 pr-3 text-right text-slate-600 font-bold">${c.nc}</td><td class="py-2 pr-3 text-right text-rose-700 font-bold">${c.x}</td>
+              <td class="py-2 pr-3">${tag(inv)}</td>
+              <td class="py-2 text-right whitespace-nowrap">${inv.status === 'andamento' && inv.login === u.login ? `<button onclick="almoxContinuar('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white mr-1">Continuar</button>` : ''}<button onclick="almoxVer('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border border-slate-300 text-slate-700 hover:bg-white">Ver</button></td></tr>`; }).join('')}</tbody></table></div>`
+          : '<p class="text-sm text-slate-400 mt-4">Nenhum inventário do almoxarifado ainda.</p>'}`)}</div>`;
+      }
+
+      function htmlDetalhe(inv) {
+        const c = contas(inv);
+        const vis = it => detFiltro === 'todos' || (detFiltro === 'pend' ? !it.st : it.st === detFiltro);
+        const chip = (k, txt, n) => `<button onclick="almoxDetFiltro('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${detFiltro === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-300'}">${txt} (${n})</button>`;
+        const res = it => it.st ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white ${ST[it.st][3]}">${ST[it.st][0]}</span>${it.auto ? ' <span class="text-[10px] text-slate-400">no encerramento</span>' : ''}` : '<span class="text-[11px] text-amber-700 font-bold">Pendente</span>';
+        const fis = it => it.st === 'x' && it.fis ? (it.campos || []).map(k => `<b>${CAMPOS.find(x => x[0] === k)[1]}:</b> ${esc(k === 'qtd' ? fmtQ(it.fis[k]) : it.fis[k])}`).join('<br>') + (it.obs ? `<br><i class="text-slate-500">${esc(it.obs)}</i>` : '') : '';
+        const info = (r, v) => `<div><p class="text-[10px] font-bold uppercase text-slate-400">${r}</p><p class="text-sm font-bold text-slate-800">${v}</p></div>`;
+        return `<div class="max-w-6xl space-y-5">${cartao(`<div class="flex flex-wrap items-center gap-2">${btnVoltar('almoxVerLista()', 'Voltar para a lista')}
+            <button onclick="almoxExportar('${inv.id}')" class="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><i class="fa-solid fa-file-excel mr-1"></i>Exportar Excel</button>
+            <button onclick="almoxExcluir('${inv.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash mr-1"></i>Excluir</button></div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+            ${info('Almoxarifado', esc(TIPOS[inv.tipo] || inv.tipo))}${info('Responsável', `${esc(inv.nome)} <span class="text-xs font-mono text-slate-400">${esc(inv.login)}</span>`)}
+            ${info('Data', dt(inv.inicio))}${info('Situação', inv.status === 'finalizado' ? 'Finalizado' : inv.status === 'abandonado' ? 'Abandonado (salvo)' : 'Em andamento')}
+            ${info('Início', hr(inv.inicio))}${info('Fim', inv.fim ? `${dt(inv.fim) !== dt(inv.inicio) ? dt(inv.fim) + ' ' : ''}${hr(inv.fim)}` : '—')}${info('Duração', inv.fim ? dur(inv.inicio, inv.fim) : '—')}
+            ${info('Resultado', `<span class="text-emerald-700">${c.ok} OK</span> · <span class="text-slate-600">${c.nc} NC</span> · <span class="text-rose-700">${c.x} X</span>${c.pend ? ` · <span class="text-amber-700">${c.pend} pend.</span>` : ''}`)}
+          </div>
+          ${inv.ciente ? `<div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"><p class="font-bold mb-1"><i class="fa-solid fa-signature mr-1"></i>Declaração ao encerrar (${dt(inv.ciente.em)} ${hr(inv.ciente.em)})</p><p>${esc(inv.ciente.texto)}</p><p class="mt-1">Assinado: <b>${esc(inv.ciente.assinatura)}</b></p></div>` : ''}`)}
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200">${chip('todos', 'Todos', c.total)}${chip('ok', 'OK', c.ok)}${chip('nc', 'NC', c.nc)}${chip('x', 'Divergentes', c.x)}${c.pend ? chip('pend', 'Pendentes', c.pend) : ''}</div>
+            <div class="overflow-x-auto"><table class="w-full text-xs"><thead class="bg-slate-50"><tr class="text-left text-[10px] uppercase text-slate-500">
+              <th class="px-3 py-2">Código</th><th class="px-3 py-2">Descrição</th><th class="px-3 py-2">Endereço</th><th class="px-3 py-2 text-right">QTD sistema</th><th class="px-3 py-2">Resultado</th><th class="px-3 py-2">O correto (físico)</th><th class="px-3 py-2">Conferido às</th></tr></thead>
+              <tbody>${inv.itens.filter(vis).map(it => `<tr class="border-t border-slate-100 ${it.st === 'x' ? 'bg-rose-50/50' : ''}"><td class="px-3 py-1.5 font-mono font-bold">${esc(it.codigo)}</td><td class="px-3 py-1.5">${esc(it.descricao)}</td><td class="px-3 py-1.5 font-mono">${esc(it.endereco)}</td>
+                <td class="px-3 py-1.5 text-right font-bold">${fmtQ(it.qtd)}</td><td class="px-3 py-1.5 whitespace-nowrap">${res(it)}</td><td class="px-3 py-1.5 text-rose-800">${fis(it)}</td><td class="px-3 py-1.5 text-slate-500">${it.em ? hr(it.em) : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">Nada neste filtro.</td></tr>'}</tbody></table></div>
+          </div></div>`;
+      }
+
+      // ---------- modais ----------
+      function modal(html) {
+        let m = $('almox-modal');
+        if (!m) { m = document.createElement('div'); m.id = 'almox-modal'; m.className = 'fixed inset-0 z-[80] bg-slate-900/60 flex items-center justify-center p-4'; document.body.appendChild(m); }
+        m.innerHTML = `<div class="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">${html}</div>`;
+        m.classList.remove('hidden');
+      }
+      const fecharModal = () => { const m = $('almox-modal'); if (m) { m.classList.add('hidden'); m.innerHTML = ''; } };
+
+      function abrirX(i) {
+        const inv = ler(atualId); if (!inv) return; const it = inv.itens[i]; if (!it) return;
+        xIdx = i; const f = it.fis || {};
+        modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-rose-700"><i class="fa-solid fa-xmark mr-1"></i>Divergência</p>
+            <p class="text-xs text-slate-500 mt-1">Corrija o que está errado: deixe no campo o valor <b>correto</b> (o que está no físico). Os campos que você não mudar continuam como no sistema.</p></div>
+          <div class="p-5 space-y-3">${CAMPOS.map(([k, r]) => `<label class="block text-xs font-bold text-slate-600">${r} <span class="font-normal text-slate-400">· no sistema: <b class="text-slate-600">${esc(k === 'qtd' ? fmtQ(it[k]) : it[k]) || '—'}</b></span>
+              <input id="almox-x-${k}" data-sem-corretor spellcheck="false" ${k === 'qtd' ? 'type="number" step="any" inputmode="decimal"' : ''} value="${esc(f[k] != null ? f[k] : it[k])}" oninput="almoxXMarca()" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm ${k === 'descricao' ? '' : 'font-mono'}"></label>`).join('')}
+            <label class="block text-xs font-bold text-slate-600">O que você encontrou <span class="font-normal text-slate-400">(opcional)</span>
+              <textarea id="almox-x-obs" rows="2" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">${esc(it.obs || '')}</textarea></label>
+            <p id="almox-x-msg" class="text-xs font-bold text-rose-600"></p></div>
+          <div class="p-4 border-t border-slate-200 flex justify-end gap-2"><button onclick="almoxFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+            <button onclick="almoxXSalvar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white"><i class="fa-solid fa-check mr-1"></i>Finalizar e ir para o próximo</button></div>`);
+        almoxXMarca(); setTimeout(() => { const q = $('almox-x-qtd'); if (q) q.focus(); }, 50);
+      }
+      function xMudados(it) {
+        const out = {}, campos = [];
+        CAMPOS.forEach(([k]) => {
+          const el = $('almox-x-' + k); if (!el) return;
+          const v = k === 'qtd' ? num(el.value) : el.value.trim();
+          out[k] = v == null ? '' : v;
+          if (k === 'qtd' ? v !== Number(it.qtd) : norm(v) !== norm(it[k])) campos.push(k);
+        });
+        return { fis: out, campos };
+      }
+      window.almoxXMarca = () => {
+        const inv = ler(atualId); if (!inv || xIdx == null) return; const it = inv.itens[xIdx];
+        const { campos } = xMudados(it);
+        CAMPOS.forEach(([k]) => { const el = $('almox-x-' + k); if (el) el.classList.toggle('ring-2', campos.includes(k)), el.classList.toggle('ring-rose-400', campos.includes(k)), el.classList.toggle('bg-rose-50', campos.includes(k)); });
+      };
+      window.almoxXSalvar = () => {
+        const inv = ler(atualId); if (!inv || xIdx == null) return; const it = inv.itens[xIdx];
+        const { fis, campos } = xMudados(it);
+        if (campos.includes('qtd') && fis.qtd === '') { $('almox-x-msg').innerText = 'Informe a quantidade correta.'; return; }
+        if (!campos.length) { $('almox-x-msg').innerText = 'Nenhum campo foi alterado. Mude o que está errado (ou, se está tudo certo, use OK).'; return; }
+        Object.assign(it, { st: 'x', fis, campos, obs: ($('almox-x-obs').value || '').trim(), em: new Date().toISOString() }); delete it.auto;
+        gravar(inv); fecharModal(); depoisDeMarcar(inv, xIdx);
+      };
+
+      function depoisDeMarcar(inv, i) {
+        const box = $('almox-linhas');
+        if (!box || filtro !== 'todos' || busca) { render(); } else {
+          const sec = $('sec-almox-inv'), y = window.scrollY; sec.innerHTML = htmlContar(inv); window.scrollTo(0, y);
+        }
+        const j = proximaPend(inv, i);
+        const el = j >= 0 && $('almox-l-' + j); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+
+      // ---------- ações (globais, chamadas pelos botões) ----------
+      window.almoxAbrir = () => { if (tela === 'contar' && !(atualId && ler(atualId))) tela = 'inicio'; render(); };
+      window.almoxInicio = () => { tela = 'inicio'; render(); };
+      window.almoxIr = t => { tela = t; render(); };
+      window.almoxNovo = () => {
+        const ab = minhaAberta();
+        if (ab) { alert('Você já tem uma contagem do almoxarifado em andamento. Termine (finalize ou abandone) antes de começar outra.'); return almoxContinuar(ab.id); }
+        tipoSel = ''; previa = null; tela = 'tipo'; render();
+      };
+      window.almoxEscolherTipo = k => { tipoSel = k; previa = null; tela = 'colar'; render(); setTimeout(() => { const t = $('almox-colar'); if (t) t.focus(); }, 50); };
+      window.almoxPrevia = () => {
+        const t = $('almox-colar'), box = $('almox-previa'); if (!t || !box) return;
+        previa = Object.assign(interpretar(t.value), { txt: t.value });
+        box.innerHTML = htmlPrevia(previa);
+      };
+      window.almoxComecar = () => {
+        if (!previa || !previa.itens.length) return;
+        const u = eu(); if (!u.login) { alert('Entre com o seu login para fazer o inventário.'); return; }
+        if (minhaAberta()) { alert('Você já tem uma contagem do almoxarifado em andamento.'); return; }
+        const agora = new Date().toISOString();
+        const inv = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tipo: tipoSel, login: u.login, nome: u.nome, inicio: agora, fim: null, status: 'andamento',
+          itens: previa.itens.map(it => ({ codigo: it.codigo, descricao: it.descricao, endereco: it.endereco, qtd: it.qtd, st: '' })) };
+        gravar(inv);
+        try { tbxLog(MOD, 'Iniciou inventário', `${TIPOS[inv.tipo]} · ${inv.itens.length} produto(s)`); } catch (e) {}
+        previa = null; atualId = inv.id; filtro = 'todos'; busca = ''; tela = 'contar'; render(); window.scrollTo(0, 0);
+      };
+      window.almoxContinuar = id => {
+        const inv = ler(id); if (!inv || inv.status !== 'andamento') return render();
+        if (inv.login !== eu().login) { alert(`Esta contagem é de ${inv.nome}. Só quem começou pode continuar.`); return; }
+        atualId = id; filtro = 'todos'; busca = ''; tela = 'contar'; render();
+        const j = proximaPend(inv); const el = j >= 0 && $('almox-l-' + j); if (el) setTimeout(() => el.scrollIntoView({ block: 'center' }), 50);
+      };
+      window.almoxMarcar = (i, st) => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render(); const it = inv.itens[i]; if (!it) return;
+        if (st === 'x') return abrirX(i);
+        if (it.st === st) { it.st = ''; delete it.em; }                     // apertar de novo desmarca
+        else { it.st = st; it.em = new Date().toISOString(); }
+        delete it.fis; delete it.campos; delete it.obs; delete it.auto;
+        gravar(inv); depoisDeMarcar(inv, i);
+      };
+      window.almoxFiltro = k => { filtro = k; render(); };
+      window.almoxBuscar = v => { busca = v; const inv = ler(atualId); if (!inv) return; const box = $('almox-linhas'); const prox = proximaPend(inv);
+        if (box) box.innerHTML = inv.itens.map((it, i) => linhaVisivel(it, i) ? htmlLinha(it, i, i === prox) : '').join('') || '<p class="p-6 text-center text-xs text-slate-400">Nenhum produto neste filtro.</p>'; };
+      window.almoxFecharModal = fecharModal;
+
+      window.almoxFinalizar = () => {
+        const inv = ler(atualId); if (!inv) return;
+        const pend = inv.itens.map((it, i) => ({ it, i })).filter(x => !x.it.st), u = eu();
+        if (!pend.length) {
+          modal(`<div class="p-5"><p class="text-base font-bold text-slate-800">Finalizar contagem?</p><p class="text-sm text-slate-600 mt-2">Todos os ${inv.itens.length} produtos foram conferidos.</p></div>
+            <div class="p-4 border-t border-slate-200 flex justify-end gap-2"><button onclick="almoxFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Voltar</button>
+            <button onclick="almoxFinalizarOk()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white">Sim, finalizar</button></div>`);
+          return;
+        }
+        const texto = `Eu, ${u.nome || inv.nome}, estou ciente de que existem ${pend.length} posição(ões) sem contagem, que ficarão declaradas como NÃO CONTADAS (NC).`;
+        modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-slate-800"><i class="fa-solid fa-flag-checkered text-emerald-600 mr-1"></i>Deseja encerrar o inventário?</p>
+            <p class="text-sm text-slate-600 mt-2">Estas <b>${pend.length}</b> posição(ões) não foram contadas e ficarão declaradas como <b>não contadas (NC)</b>:</p></div>
+          <div class="px-5 py-3 max-h-56 overflow-y-auto bg-slate-50 border-b border-slate-200 text-xs font-mono text-slate-700 space-y-0.5">${pend.map(({ it }) => `<p>${esc(it.endereco || '—')} · ${esc(it.codigo)}</p>`).join('')}</div>
+          <div class="p-5 space-y-3"><div class="rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">${esc(texto)}</div>
+            <label class="block text-xs font-bold text-slate-600">Para assinar, digite <b>SEM CONTAGEM</b>
+              <input id="almox-assina" autocomplete="off" oninput="document.getElementById('almox-fin-btn').disabled = (window.almoxNorm(this.value) !== 'sem contagem')" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase"></label></div>
+          <div class="p-4 border-t border-slate-200 flex justify-end gap-2"><button onclick="almoxFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Voltar para a contagem</button>
+            <button id="almox-fin-btn" disabled onclick="almoxFinalizarOk()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white disabled:opacity-40 disabled:cursor-not-allowed">Assinar e encerrar</button></div>`);
+        window.__almoxCiente = texto;
+        setTimeout(() => { const a = $('almox-assina'); if (a) a.focus(); }, 50);
+      };
+      window.almoxNorm = norm;
+      window.almoxFinalizarOk = () => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return fecharModal();
+        const pend = inv.itens.filter(it => !it.st), agora = new Date().toISOString();
+        if (pend.length) {
+          const a = $('almox-assina'); if (!a || norm(a.value) !== 'sem contagem') return;
+          pend.forEach(it => { it.st = 'nc'; it.auto = true; it.em = agora; });
+          inv.ciente = { texto: window.__almoxCiente || '', assinatura: a.value.trim().toUpperCase(), em: agora, qtd: pend.length };
+        }
+        inv.status = 'finalizado'; inv.fim = agora; gravar(inv);
+        const c = contas(inv);
+        try { tbxLog(MOD, 'Finalizou inventário', `${TIPOS[inv.tipo]} · ${c.total} produto(s): ${c.ok} OK, ${c.nc} NC${pend.length ? ` (${pend.length} sem contagem, declarado)` : ''}, ${c.x} divergente(s)`); } catch (e) {}
+        fecharModal(); atualId = null; detId = inv.id; detFiltro = 'todos'; tela = 'detalhe'; render(); window.scrollTo(0, 0);
+      };
+
+      window.almoxAbandonar = () => {
+        const inv = ler(atualId); if (!inv) return; const c = contas(inv);
+        modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-slate-800"><i class="fa-solid fa-door-open text-rose-600 mr-1"></i>Abandonar contagem</p>
+            <p class="text-sm text-slate-600 mt-2">Você conferiu <b>${c.total - c.pend}</b> de <b>${c.total}</b> produtos. O que fazer com o que já foi feito?</p></div>
+          <div class="p-5 space-y-3">
+            <button onclick="almoxAbandonarSalvar()" class="w-full text-left rounded-xl border-2 border-slate-200 hover:border-tbx-navy p-4"><p class="text-sm font-bold text-slate-800"><i class="fa-solid fa-floppy-disk text-tbx-navy mr-1"></i>Salvar o que foi feito</p>
+              <p class="text-xs text-slate-500 mt-1">Fica registrado em "Ver inventários" como <b>abandonado</b>, com o que foi conferido até agora.</p></button>
+            <div class="rounded-xl border-2 border-rose-200 p-4"><p class="text-sm font-bold text-rose-700"><i class="fa-solid fa-trash-can mr-1"></i>Sair sem salvar</p>
+              <p class="text-xs text-slate-500 mt-1">Apaga esta contagem: nada fica registrado. Para confirmar, digite <b>SAIR SEM SALVAR</b>.</p>
+              <div class="flex gap-2 mt-2"><input id="almox-sair" autocomplete="off" oninput="document.getElementById('almox-sair-btn').disabled = (window.almoxNorm(this.value) !== 'sair sem salvar')" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase">
+                <button id="almox-sair-btn" disabled onclick="almoxAbandonarDescartar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-rose-600 text-white disabled:opacity-40 disabled:cursor-not-allowed">Sair sem salvar</button></div></div></div>
+          <div class="p-4 border-t border-slate-200 flex justify-end"><button onclick="almoxFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Voltar para a contagem</button></div>`);
+      };
+      window.almoxAbandonarSalvar = () => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return fecharModal();
+        inv.status = 'abandonado'; inv.fim = new Date().toISOString(); gravar(inv); const c = contas(inv);
+        try { tbxLog(MOD, 'Abandonou inventário (salvou o que foi feito)', `${TIPOS[inv.tipo]} · ${c.total - c.pend} de ${c.total} conferido(s)`); } catch (e) {}
+        fecharModal(); atualId = null; tela = 'lista'; render(); window.scrollTo(0, 0);
+      };
+      window.almoxAbandonarDescartar = () => {
+        const inv = ler(atualId); const a = $('almox-sair'); if (!inv || !a || norm(a.value) !== 'sair sem salvar') return;
+        localStorage.removeItem(PRE + inv.id);
+        try { tbxLog(MOD, 'Abandonou inventário sem salvar', `${TIPOS[inv.tipo]} · ${inv.itens.length} produto(s)`); } catch (e) {}
+        fecharModal(); atualId = null; tela = 'inicio'; render(); window.scrollTo(0, 0);
+      };
+
+      window.almoxVerLista = () => { tela = 'lista'; render(); };
+      window.almoxVer = id => { detId = id; detFiltro = 'todos'; tela = 'detalhe'; render(); window.scrollTo(0, 0); };
+      window.almoxDetFiltro = k => { detFiltro = k; render(); };
+      window.almoxExportar = id => {
+        const inv = ler(id); if (!inv) return;
+        if (!window.XLSX) { alert('Não foi possível gerar o Excel agora.'); return; }
+        const rot = it => it.st ? ST[it.st][0] + (it.auto ? ' (no encerramento)' : '') : 'Pendente';
+        const linhas = inv.itens.map(it => ({ 'Código': it.codigo, 'Descrição': it.descricao, 'Endereço': it.endereco, 'QTD sistema': it.qtd, 'Resultado': rot(it),
+          'Código correto': it.st === 'x' && (it.campos || []).includes('codigo') ? it.fis.codigo : '', 'Descrição correta': it.st === 'x' && (it.campos || []).includes('descricao') ? it.fis.descricao : '',
+          'Endereço correto': it.st === 'x' && (it.campos || []).includes('endereco') ? it.fis.endereco : '', 'QTD física': it.st === 'x' && (it.campos || []).includes('qtd') ? it.fis.qtd : '',
+          'Observação': it.obs || '', 'Conferido em': it.em ? `${dt(it.em)} ${hr(it.em)}` : '' }));
+        const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(linhas);
+        XLSX.utils.book_append_sheet(wb, ws, 'Inventário');
+        const cab = [['Inventário Almoxarifado'], ['Almoxarifado', TIPOS[inv.tipo] || inv.tipo], ['Responsável', `${inv.nome} (${inv.login})`], ['Início', `${dt(inv.inicio)} ${hr(inv.inicio)}`], ['Fim', inv.fim ? `${dt(inv.fim)} ${hr(inv.fim)}` : '—'], ['Situação', inv.status]];
+        if (inv.ciente) cab.push(['Declaração', inv.ciente.texto], ['Assinatura', inv.ciente.assinatura]);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cab), 'Resumo');
+        XLSX.writeFile(wb, `Inventario_almoxarifado_${inv.tipo}_${(inv.inicio || '').slice(0, 10)}.xlsx`);
+      };
+      window.almoxExcluir = id => {
+        const inv = ler(id); if (!inv) return;
+        if (!confirm(`Excluir o inventário do ${TIPOS[inv.tipo] || inv.tipo} de ${inv.nome} (${dt(inv.inicio)})? Não dá para desfazer.`)) return;
+        localStorage.removeItem(PRE + id);
+        try { tbxLog(MOD, 'Excluiu inventário', `${TIPOS[inv.tipo]} · ${inv.nome} · ${dt(inv.inicio)}`); } catch (e) {}
+        tela = 'lista'; render();
+      };
+      window.almoxInterpretar = interpretar;   // usado nos testes
+    })();
 
     // CHECKLIST PORTA-PALETE: qualquer usuário registra irregularidades (posição + foto de antes + foto de depois + motivo), com login, data/hora e turno.
     // O ADM escolhe uma ou várias posições e cria uma R.N.C ou Orientação (no Treinamento) com o texto padrão e as fotos já preenchidos.
@@ -9280,7 +9700,7 @@
       const BLOQ = ['amExcluir', 'dcExcluir', 'deleteColaborador', 'dpExcluir', 'lcExcluir', 'sgExcluir', 'removerProdutoCadastro', 'removerDesconsideracao', 'invApagarFeito', 'invApagarLinha', 'invApagarPosicao', 'invSisApagar',
         'rncExcluir', 'oriExcluir', 'excluirTreinamento', 'excluirGrupoTreinamento', 'excluirTreinamentoAplicado', 'resultadoAvaliacaoExcluir', 'cadRncExcluir', 'cadSetorExcluir', 'pesquisaExcluirFolheto', 'cancelarAgendamento',
         'colaboradorRemoverFoto', 'docFotosRemover', 'rncApFotoRemover', 'oriApFotoRemover', 'fotosAplicacaoRemover', 'removerInstanciaModulo',
-        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'indPrintExcluir', 'relExcluir', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
+        'deleteCatalogoProduct', 'confirmDeleteCatalogoProduct', 'indPrintExcluir', 'relExcluir', 'almoxExcluir', 'plExcluir', 'abrirConfirmarApagarTicketPlat', 'executarConfirmarApagarTicketPlat', 'apagarMensagemTicketPlat'];
       const pode = () => { try { const u = window.usrSessao && usrSessao(); return !!u && u.login === DONO; } catch (e) { return false; } };
       window.tbxPodeApagar = pode;
       const CSS = 'html:not(.tbx-pode-apagar) :is(' + BLOQ.map(n => '[onclick*="' + n + '("]').join(',') + '){display:none !important}';
@@ -9312,7 +9732,7 @@
     // outra pessoa, é registrado na tela dela). Fica um registro por dia na nuvem: tbx_log_AAAA-MM-DD.
     (function () {
       const PREF = 'tbx_log_';
-      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
+      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_almoxinv_|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
       const NOMES = { tbx_inventarios: 'Inventário', tbx_inventarios_removidos: 'Inventário (excluídos)', tbx_colaboradores: 'Colaboradores', tbx_depositos: 'Depósitos', tbx_setores: 'Setores',
         tbx_transportadoras: 'Transportadoras', tbx_produtos_historico: 'Cadastro de Produtos', tbx_segregados: 'Segregados', tbx_avarias: 'Avarias', tbx_admat: 'ADM.AT', tbx_movimentos: 'Controle de Inventário',
         tbx_movements: 'Movimentações', tbx_ajustes_saldo: 'Ajuste de saldo', tbx_inventory: 'Estoque', tbx_pp_contagens: 'Porta-palete', tbx_pp_sistema: 'Porta-palete (dados do sistema)', tbx_mural: 'Mural',
