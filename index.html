@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261209-100000">
+  <meta name="tbx-versao" content="20261209-140000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -75,17 +75,44 @@
         key(i) { const c = chaves(); return i >= 0 && i < c.length ? c[i] : null; },
         get length() { return chaves().length; },
       };
-      const proxy = new Proxy(api, {
-        get(t, p) { if (p in t) return t[p]; if (typeof p !== 'string') return undefined; const v = api.getItem(p); return v === null ? undefined : v; },
-        set(t, p, v) { if (typeof p === 'string') api.setItem(p, v); return true; },
-        deleteProperty(t, p) { if (typeof p === 'string') api.removeItem(p); return true; },
-        has(t, p) { return p in t || (typeof p === 'string' && api.getItem(p) !== null); },
+      const fazerProxy = a => new Proxy(a, {
+        get(t, p) { if (p in t) return t[p]; if (typeof p !== 'string') return undefined; const v = a.getItem(p); return v === null ? undefined : v; },
+        set(t, p, v) { if (typeof p === 'string') a.setItem(p, v); return true; },
+        deleteProperty(t, p) { if (typeof p === 'string') a.removeItem(p); return true; },
+        has(t, p) { return p in t || (typeof p === 'string' && a.getItem(p) !== null); },
         ownKeys() { return chaves(); },
-        getOwnPropertyDescriptor(t, p) { if (typeof p !== 'string' || p in t) return undefined; const v = api.getItem(p); return v === null ? undefined : { value: v, enumerable: true, configurable: true, writable: true }; },
+        getOwnPropertyDescriptor(t, p) { if (typeof p !== 'string' || p in t) return undefined; const v = a.getItem(p); return v === null ? undefined : { value: v, enumerable: true, configurable: true, writable: true }; },
       });
+      const proxy = fazerProxy(api);
+      // TELA ANTIGA NÃO APAGA O QUE OS OUTROS FIZERAM: os apps em iframe (Treinamento, MP.CHP, Full Magalu...) leem os dados uma vez e
+      // guardam na memória. Se, enquanto isso, os dados mudaram por baixo (nuvem, outra pessoa, outra aba), gravar a cópia da memória
+      // apagaria o que mudou. Por isso cada iframe lembra o que ele leu/gravou por último (visto) e, se o valor atual for outro,
+      // grava a junção em 3 vias: base = visto, desta tela = o que ela quer gravar, atual = o que está salvo agora.
+      function apiDoIframe(w) {
+        const visto = new Map();
+        const juntar = (k, v) => {
+          if (!visto.has(k)) return v;
+          const base = visto.get(k), atual = api.getItem(k);
+          if (atual == null || base == null || atual === base || atual === v) return v;
+          try {
+            const N = window.NUVEM;
+            if (N && typeof N.mesclar3 === 'function') { const m = N.mesclar3(base, v, atual); if (typeof m === 'string' && m) { console.info('armazém: juntei com o que mudou por baixo em', k); return m; } }
+          } catch (e) { console.warn('armazém: não consegui juntar', k, e); }
+          return v;
+        };
+        return {
+          getItem(k) { k = String(k); const v = api.getItem(k); if (ROTA(k) && !falhou) visto.set(k, v); return v; },
+          setItem(k, v) { k = String(k); v = String(v); if (!ROTA(k) || falhou) return api.setItem(k, v); const m = juntar(k, v); visto.set(k, v); api.setItem(k, m); },
+          removeItem(k) { k = String(k); visto.delete(k); api.removeItem(k); },
+          clear() { visto.clear(); api.clear(); },
+          key(i) { return api.key(i); },
+          get length() { return api.length; },
+        };
+      }
       // Faz "localStorage" desta janela (ou de um iframe do app) apontar para o armazém.
       function instalar(w) {
-        try { Object.defineProperty(w, 'localStorage', { configurable: true, enumerable: true, get: () => proxy }); if (w.localStorage === proxy) return true; } catch (e) {}
+        const px = w === window ? proxy : fazerProxy(apiDoIframe(w));
+        try { Object.defineProperty(w, 'localStorage', { configurable: true, enumerable: true, get: () => px }); if (w.localStorage === px) return true; } catch (e) {}
         try {   // plano B: desvia os métodos do Storage daquela janela
           const P = w.Storage.prototype, ls = Object.getOwnPropertyDescriptor(w, 'localStorage') ? w.localStorage : null;
           ['getItem', 'setItem', 'removeItem'].forEach(m => { const orig = P[m]; P[m] = function (...a) { return (this === ls && ROTA(String(a[0])) && !falhou) ? api[m](...a) : orig.apply(this, a); }; });
