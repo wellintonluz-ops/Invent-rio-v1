@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261210-110000">
+  <meta name="tbx-versao" content="20261210-113000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4445,9 +4445,18 @@
         const vis = it => detFiltro === 'todos' || (detFiltro === 'pend' ? !it.st : it.st === detFiltro);
         const chip = (k, txt, n) => `<button onclick="almoxDetFiltro('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${detFiltro === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-300'}">${txt} (${n})</button>`;
         const res = it => it.st ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white ${ST[it.st][3]}">${ST[it.st][0]}</span>${it.auto ? ' <span class="text-[10px] text-slate-400">no encerramento</span>' : ''}` : '<span class="text-[11px] text-amber-700 font-bold">Pendente</span>';
-        const fis = it => it.st === 'x' && it.fis ? (it.campos || []).map(k => `<b>${CAMPOS.find(x => x[0] === k)[1]}:</b> ${esc(k === 'qtd' ? fmtQ(it.fis[k]) : it.fis[k])}`).join('<br>') + (it.obs ? `<br><i class="text-slate-500">${esc(it.obs)}</i>` : '') : '';
+        // Sistema x físico lado a lado: cada coisa na sua coluna e o que mudou destacado.
+        const mudou = (it, k) => it.st === 'x' && it.fis && (it.campos || []).includes(k);
+        const temCod = inv.itens.some(it => mudou(it, 'codigo')), temDesc = inv.itens.some(it => mudou(it, 'descricao')), temEnd = inv.itens.some(it => mudou(it, 'endereco'));
+        const nDiv = { qtd: 0, prod: 0 }; inv.itens.forEach(it => { if (mudou(it, 'qtd')) nDiv.qtd++; if (mudou(it, 'codigo') || mudou(it, 'descricao')) nDiv.prod++; });
+        const mut = '<span class="text-slate-300">—</span>';
+        const dest = v => `<span class="inline-block px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">${v}</span>`;
+        const qtdFis = it => it.st === 'nc' || !it.st ? mut : mudou(it, 'qtd') ? dest(fmtQ(it.fis.qtd)) : `<span class="text-slate-500">${fmtQ(it.qtd)}</span>`;
+        const dif = it => { if (!mudou(it, 'qtd')) return mut; const d = Number(it.fis.qtd) - Number(it.qtd); return `<span class="font-black ${d > 0 ? 'text-emerald-700' : 'text-rose-700'}">${d > 0 ? '+' : ''}${fmtQ(d)}</span>`; };
+        const tipos = it => { if (it.st !== 'x') return ''; const t = []; if (mudou(it, 'qtd')) t.push('Quantidade'); if (mudou(it, 'codigo') || mudou(it, 'descricao')) t.push('Produto'); if (mudou(it, 'endereco')) t.push('Endereço');
+          return t.map(x => `<span class="inline-block mr-1 mb-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${x === 'Quantidade' ? 'bg-amber-100 text-amber-800' : x === 'Produto' ? 'bg-violet-100 text-violet-800' : 'bg-slate-200 text-slate-700'}">${x}</span>`).join(''); };
         const info = (r, v) => `<div><p class="text-[10px] font-bold uppercase text-slate-400">${r}</p><p class="text-sm font-bold text-slate-800">${v}</p></div>`;
-        return `<div class="max-w-6xl space-y-5">${cartao(`<div class="flex flex-wrap items-center gap-2">${btnVoltar('almoxVerLista()', 'Voltar para a lista')}
+        return `<div class="max-w-full space-y-5">${cartao(`<div class="flex flex-wrap items-center gap-2">${btnVoltar('almoxVerLista()', 'Voltar para a lista')}
             <button onclick="almoxExportar('${inv.id}')" class="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><i class="fa-solid fa-file-excel mr-1"></i>Exportar Excel</button>
             <button onclick="almoxExcluir('${inv.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash mr-1"></i>Excluir</button></div>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
@@ -4455,14 +4464,22 @@
             ${info('Data', dt(inv.inicio))}${info('Situação', inv.status === 'finalizado' ? 'Finalizado' : inv.status === 'abandonado' ? 'Abandonado (salvo)' : 'Em andamento')}
             ${info('Início', hr(inv.inicio))}${info('Fim', inv.fim ? `${dt(inv.fim) !== dt(inv.inicio) ? dt(inv.fim) + ' ' : ''}${hr(inv.fim)}` : '—')}${info('Duração', inv.fim ? dur(inv.inicio, inv.fim) : '—')}
             ${info('Resultado', `<span class="text-emerald-700">${c.ok} OK</span> · <span class="text-slate-600">${c.nc} NC</span> · <span class="text-rose-700">${c.x} X</span>${c.pend ? ` · <span class="text-amber-700">${c.pend} pend.</span>` : ''}`)}
+            ${c.x ? info('Divergências', `<span class="text-amber-700">${nDiv.qtd} de quantidade</span> · <span class="text-violet-700">${nDiv.prod} de produto</span>`) : ''}
           </div>
           ${inv.ciente ? `<div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"><p class="font-bold mb-1"><i class="fa-solid fa-signature mr-1"></i>Declaração ao encerrar (${dt(inv.ciente.em)} ${hr(inv.ciente.em)})</p><p>${esc(inv.ciente.texto)}</p><p class="mt-1">Assinado: <b>${esc(inv.ciente.assinatura)}</b></p></div>` : ''}`)}
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
             <div class="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200">${chip('todos', 'Todos', c.total)}${chip('ok', 'OK', c.ok)}${chip('nc', 'NC', c.nc)}${chip('x', 'Divergentes', c.x)}${c.pend ? chip('pend', 'Pendentes', c.pend) : ''}</div>
             <div class="overflow-x-auto"><table class="w-full text-xs"><thead class="bg-slate-50"><tr class="text-left text-[10px] uppercase text-slate-500">
-              <th class="px-3 py-2">Código</th><th class="px-3 py-2">Descrição</th><th class="px-3 py-2">Endereço</th><th class="px-3 py-2 text-right">QTD sistema</th><th class="px-3 py-2">Resultado</th><th class="px-3 py-2">O correto (físico)</th><th class="px-3 py-2">Conferido às</th></tr></thead>
-              <tbody>${inv.itens.filter(vis).map(it => `<tr class="border-t border-slate-100 ${it.st === 'x' ? 'bg-rose-50/50' : ''}"><td class="px-3 py-1.5 font-mono font-bold">${esc(it.codigo)}</td><td class="px-3 py-1.5">${esc(it.descricao)}</td><td class="px-3 py-1.5 font-mono">${esc(it.endereco)}</td>
-                <td class="px-3 py-1.5 text-right font-bold">${fmtQ(it.qtd)}</td><td class="px-3 py-1.5 whitespace-nowrap">${res(it)}</td><td class="px-3 py-1.5 text-rose-800">${fis(it)}</td><td class="px-3 py-1.5 text-slate-500">${it.em ? hr(it.em) : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">Nada neste filtro.</td></tr>'}</tbody></table></div>
+              <th class="px-3 py-2">Endereço</th>${temEnd ? '<th class="px-3 py-2 bg-rose-50">Endereço físico</th>' : ''}<th class="px-3 py-2">Código sistema</th>${temCod ? '<th class="px-3 py-2 bg-rose-50">Código físico</th>' : ''}
+              <th class="px-3 py-2">Descrição</th>${temDesc ? '<th class="px-3 py-2 bg-rose-50">Descrição física</th>' : ''}
+              <th class="px-3 py-2 text-right">QTD sistema</th><th class="px-3 py-2 text-right bg-rose-50">QTD física</th><th class="px-3 py-2 text-right">Diferença</th>
+              <th class="px-3 py-2">Resultado</th><th class="px-3 py-2">O que divergiu</th><th class="px-3 py-2">Observação</th><th class="px-3 py-2">Conferido às</th></tr></thead>
+              <tbody>${inv.itens.filter(vis).map(it => `<tr class="border-t border-slate-100 align-top ${it.st === 'x' ? 'bg-rose-50/40' : ''}">
+                <td class="px-3 py-2 font-mono whitespace-nowrap">${esc(it.endereco)}</td>${temEnd ? `<td class="px-3 py-2 font-mono whitespace-nowrap">${mudou(it, 'endereco') ? dest(esc(it.fis.endereco)) : mut}</td>` : ''}
+                <td class="px-3 py-2 font-mono font-bold whitespace-nowrap">${esc(it.codigo)}</td>${temCod ? `<td class="px-3 py-2 font-mono whitespace-nowrap">${mudou(it, 'codigo') ? dest(esc(it.fis.codigo)) : mut}</td>` : ''}
+                <td class="px-3 py-2 min-w-[220px]">${esc(it.descricao)}</td>${temDesc ? `<td class="px-3 py-2 min-w-[200px]">${mudou(it, 'descricao') ? dest(esc(it.fis.descricao)) : mut}</td>` : ''}
+                <td class="px-3 py-2 text-right font-bold">${fmtQ(it.qtd)}</td><td class="px-3 py-2 text-right">${qtdFis(it)}</td><td class="px-3 py-2 text-right">${dif(it)}</td>
+                <td class="px-3 py-2 whitespace-nowrap">${res(it)}</td><td class="px-3 py-2 whitespace-nowrap">${tipos(it)}</td><td class="px-3 py-2 text-slate-600 min-w-[160px]">${esc(it.obs || '')}</td><td class="px-3 py-2 text-slate-500">${it.em ? hr(it.em) : ''}</td></tr>`).join('') || '<tr><td colspan="13" class="px-3 py-6 text-center text-slate-400">Nada neste filtro.</td></tr>'}</tbody></table></div>
           </div></div>`;
       }
 
@@ -4479,8 +4496,11 @@
         const inv = ler(atualId); if (!inv) return; const it = inv.itens[i]; if (!it) return;
         xIdx = i; const f = it.fis || {};
         modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-rose-700"><i class="fa-solid fa-xmark mr-1"></i>Divergência</p>
-            <p class="text-xs text-slate-500 mt-1">Corrija o que está errado: deixe no campo o valor <b>correto</b> (o que está no físico). Os campos que você não mudar continuam como no sistema.</p></div>
-          <div class="p-5 space-y-3">${CAMPOS.map(([k, r]) => `<label class="block text-xs font-bold text-slate-600">${r} <span class="font-normal text-slate-400">· no sistema: <b class="text-slate-600">${esc(k === 'qtd' ? fmtQ(it[k]) : it[k]) || '—'}</b></span>
+            <p class="text-xs text-slate-500 mt-1">Corrija o que está errado nesta posição: deixe no campo o valor <b>correto</b> (o que está no físico) — produto (código/descrição) ou quantidade. O que você não mudar continua como no sistema.</p></div>
+          <div class="p-5 space-y-3">
+            <div class="text-xs font-bold text-slate-600">Endereço (posição) <span class="font-normal text-slate-400">· não muda: a divergência é desta posição</span>
+              <div class="mt-1 w-full border border-slate-200 bg-slate-100 rounded-lg px-3 py-2 text-sm font-mono text-slate-700"><i class="fa-solid fa-lock mr-1.5 text-slate-400"></i>${esc(it.endereco) || '—'}</div></div>
+            ${CAMPOS.filter(([k]) => k !== 'endereco').map(([k, r]) => `<label class="block text-xs font-bold text-slate-600">${r} <span class="font-normal text-slate-400">· no sistema: <b class="text-slate-600">${esc(k === 'qtd' ? fmtQ(it[k]) : it[k]) || '—'}</b></span>
               <input id="almox-x-${k}" data-sem-corretor spellcheck="false" ${k === 'qtd' ? 'type="number" step="any" inputmode="decimal"' : ''} value="${esc(f[k] != null ? f[k] : it[k])}" oninput="almoxXMarca()" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm ${k === 'descricao' ? '' : 'font-mono'}"></label>`).join('')}
             <label class="block text-xs font-bold text-slate-600">O que você encontrou <span class="font-normal text-slate-400">(opcional)</span>
               <textarea id="almox-x-obs" rows="2" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">${esc(it.obs || '')}</textarea></label>
@@ -4638,7 +4658,9 @@
         const rot = it => it.st ? ST[it.st][0] + (it.auto ? ' (no encerramento)' : '') : 'Pendente';
         const linhas = inv.itens.map(it => ({ 'Código': it.codigo, 'Descrição': it.descricao, 'Endereço': it.endereco, 'QTD sistema': it.qtd, 'Resultado': rot(it),
           'Código correto': it.st === 'x' && (it.campos || []).includes('codigo') ? it.fis.codigo : '', 'Descrição correta': it.st === 'x' && (it.campos || []).includes('descricao') ? it.fis.descricao : '',
-          'Endereço correto': it.st === 'x' && (it.campos || []).includes('endereco') ? it.fis.endereco : '', 'QTD física': it.st === 'x' && (it.campos || []).includes('qtd') ? it.fis.qtd : '',
+          'Endereço correto': it.st === 'x' && (it.campos || []).includes('endereco') ? it.fis.endereco : '', 'QTD física': it.st === 'x' && (it.campos || []).includes('qtd') ? it.fis.qtd : (it.st === 'ok' || it.st === 'x' ? it.qtd : ''),
+          'Diferença': it.st === 'x' && (it.campos || []).includes('qtd') ? Number(it.fis.qtd) - Number(it.qtd) : '',
+          'O que divergiu': it.st === 'x' ? [(it.campos || []).includes('qtd') ? 'Quantidade' : '', (it.campos || []).some(k => k === 'codigo' || k === 'descricao') ? 'Produto' : ''].filter(Boolean).join(' + ') : '',
           'Observação': it.obs || '', 'Conferido em': it.em ? `${dt(it.em)} ${hr(it.em)}` : '' }));
         const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(linhas);
         XLSX.utils.book_append_sheet(wb, ws, 'Inventário');
@@ -4684,7 +4706,7 @@
         return out.sort((a, b) => (b.inicio || '').localeCompare(a.inicio || ''));
       }
       const minhaAberta = () => { const u = eu(); return todos().find(x => x.status === 'andamento' && x.login && x.login === u.login) || null; };
-      const contas = inv => { const c = { ok: 0, nc: 0, pend: 0, total: inv.itens.length, pacotes: 0, unidades: 0 }; inv.itens.forEach(it => { if (it.st === 'ok') { c.ok++; c.pacotes += (it.pacotes || 0) + (it.meio ? 0.5 : 0); c.unidades += it.total || 0; } else if (it.st === 'nc') c.nc++; else c.pend++; }); return c; };
+      const contas = inv => { const c = { ok: 0, nc: 0, x: 0, pend: 0, total: inv.itens.length, pacotes: 0, unidades: 0 }; inv.itens.forEach(it => { if (it.st === 'ok') { c.ok++; c.pacotes += (it.pacotes || 0) + (it.meio ? 0.5 : 0); c.unidades += it.total || 0; } else if (it.st === 'nc') c.nc++; else if (it.st === 'x') c.x++; else c.pend++; }); return c; };
       const podeApagar = () => { try { return !!(window.tbxPodeApagar && tbxPodeApagar()); } catch (e) { return false; } };
 
       let tela = 'inicio', atualId = null, filtro = 'todos', busca = '', detId = null, cadEdit = null;
@@ -4784,8 +4806,8 @@
       };
       const proximaPend = (inv, depois = -1) => { const n = inv.itens.length; for (let k = 1; k <= n; k++) { const j = (depois + k) % n; if (!inv.itens[j].st && visivel(inv.itens[j])) return j; } return -1; };
       function htmlLinha(it, i, prox) {
-        const cor = it.st === 'ok' ? 'bg-emerald-50' : it.st === 'nc' ? 'bg-slate-100' : '';
-        const res = it.st === 'ok' ? `<span class="text-emerald-700 font-bold">${pacTxt(it)} pacote(s) = ${fmtN(it.total)} un.</span>` : it.st === 'nc' ? '<span class="text-slate-600 font-bold">Não contado</span>' : '';
+        const cor = it.st === 'ok' ? 'bg-emerald-50' : it.st === 'nc' ? 'bg-slate-100' : it.st === 'x' ? 'bg-rose-50' : '';
+        const res = it.st === 'ok' ? `<span class="text-emerald-700 font-bold">${pacTxt(it)} pacote(s) = ${fmtN(it.total)} un.</span>` : it.st === 'nc' ? '<span class="text-slate-600 font-bold">Não contado</span>' : it.st === 'x' ? '<span class="text-rose-700 font-bold">Não existe</span>' : '';
         return `<div id="isop-l-${i}" class="grid grid-cols-12 items-center gap-x-2 gap-y-2 px-3 py-2.5 border-b border-slate-100 ${cor} ${prox ? 'ring-2 ring-inset ring-tbx-navy' : ''}">
           <div class="col-span-12 md:col-span-4"><p class="font-mono text-sm font-bold text-slate-800">${esc(it.sku)}</p><p class="text-xs text-slate-500">${esc(it.descricao)}${it.descricao ? ' · ' : ''}${fmtN(it.qtdPacote)} un./pacote</p></div>
           <div class="col-span-12 md:col-span-5 flex flex-wrap items-center gap-2">
@@ -4797,6 +4819,7 @@
             <span class="text-xs mr-auto md:mr-1">${res}</span>
             <button onclick="isopOk(${i})" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'ok' ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-700 border border-emerald-300 hover:bg-emerald-50'}">OK</button>
             <button onclick="isopNc(${i})" title="Não contado" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'nc' ? 'bg-slate-600 text-white' : 'bg-white text-slate-500 border border-slate-300 hover:border-slate-500'}">NC</button>
+            <button onclick="isopX(${i})" title="Não existe: o item cadastrado não existe aqui" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'x' ? 'bg-rose-600 text-white' : 'bg-white text-rose-600 border border-rose-300 hover:bg-rose-50'}">X</button>
           </div></div>`;
       }
       function htmlContar(inv) {
@@ -4809,9 +4832,9 @@
             <button onclick="isopAbandonar()" class="px-4 py-2 rounded-lg text-sm font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-door-open mr-1"></i>Abandonar contagem</button>
             <button onclick="isopFinalizar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white"><i class="fa-solid fa-flag-checkered mr-1"></i>Finalizar contagem</button></div>
             <div class="mt-4 h-2.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
-            <p class="text-xs text-slate-600 mt-1.5"><b>${c.total - c.pend}</b> de <b>${c.total}</b> SKUs (${pct}%) · <span class="text-emerald-700 font-bold">${c.ok} contados</span> · <span class="font-bold">${c.nc} NC</span> · <span class="text-amber-700 font-bold">${c.pend} pendentes</span> · ${fmtN(c.pacotes)} pacote(s) = <b>${fmtN(c.unidades)} un.</b></p>`)}
+            <p class="text-xs text-slate-600 mt-1.5"><b>${c.total - c.pend}</b> de <b>${c.total}</b> SKUs (${pct}%) · <span class="text-emerald-700 font-bold">${c.ok} contados</span> · <span class="font-bold">${c.nc} NC</span> · <span class="text-rose-700 font-bold">${c.x} não existe</span> · <span class="text-amber-700 font-bold">${c.pend} pendentes</span> · ${fmtN(c.pacotes)} pacote(s) = <b>${fmtN(c.unidades)} un.</b></p>`)}
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
-            <div class="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200">${chip('todos', 'Todos', c.total)}${chip('pend', 'Pendentes', c.pend)}${chip('ok', 'Contados', c.ok)}${chip('nc', 'NC', c.nc)}
+            <div class="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200">${chip('todos', 'Todos', c.total)}${chip('pend', 'Pendentes', c.pend)}${chip('ok', 'Contados', c.ok)}${chip('nc', 'NC', c.nc)}${chip('x', 'Não existe', c.x)}
               <input value="${esc(busca)}" oninput="isopBuscar(this.value)" placeholder="Buscar SKU ou descrição" class="ml-auto w-full sm:w-64 border border-slate-300 rounded-lg px-3 py-1.5 text-xs"></div>
             <div id="isop-linhas">${linhas || '<p class="p-6 text-center text-xs text-slate-400">Nenhum SKU neste filtro.</p>'}</div>
           </div></div>`;
@@ -4841,6 +4864,12 @@
         if (it.st === 'nc') { it.st = ''; delete it.em; } else { Object.assign(it, { st: 'nc', em: new Date().toISOString() }); delete it.pacotes; delete it.meio; delete it.total; }
         delete it.auto; gravar(inv); depois(inv, i);
       };
+      // X: o item do cadastro não existe aqui (fica registrado como "Não existe", com 0 unidades)
+      window.isopX = i => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render(); const it = inv.itens[i];
+        if (it.st === 'x') { it.st = ''; delete it.em; } else { Object.assign(it, { st: 'x', pacotes: 0, meio: false, total: 0, em: new Date().toISOString() }); }
+        delete it.auto; gravar(inv); depois(inv, i);
+      };
       window.isopFiltro = k => { filtro = k; render(); };
       window.isopBuscar = v => { busca = v; const inv = ler(atualId); if (!inv) return; const box = $('isop-linhas'), prox = proximaPend(inv);
         if (box) box.innerHTML = inv.itens.map((it, i) => visivel(it) ? htmlLinha(it, i, i === prox) : '').join('') || '<p class="p-6 text-center text-xs text-slate-400">Nenhum SKU neste filtro.</p>'; };
@@ -4855,24 +4884,24 @@
           <h3 class="text-base font-bold text-slate-800 mt-3"><i class="fa-solid fa-list-check text-slate-500 mr-2"></i>Inventários de isopor</h3>
           ${l.length ? `<div class="overflow-x-auto mt-4"><table class="w-full text-xs"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200">
             <th class="py-2 pr-3">Responsável</th><th class="py-2 pr-3">Data</th><th class="py-2 pr-3">Início</th><th class="py-2 pr-3">Fim</th><th class="py-2 pr-3">Duração</th>
-            <th class="py-2 pr-3 text-right">SKUs</th><th class="py-2 pr-3 text-right">Contados</th><th class="py-2 pr-3 text-right">NC</th><th class="py-2 pr-3 text-right">Pacotes</th><th class="py-2 pr-3 text-right">Unidades</th><th class="py-2 pr-3">Situação</th><th></th></tr></thead>
+            <th class="py-2 pr-3 text-right">SKUs</th><th class="py-2 pr-3 text-right">Contados</th><th class="py-2 pr-3 text-right">NC</th><th class="py-2 pr-3 text-right">Não existe</th><th class="py-2 pr-3 text-right">Pacotes</th><th class="py-2 pr-3 text-right">Unidades</th><th class="py-2 pr-3">Situação</th><th></th></tr></thead>
             <tbody>${l.map(inv => { const c = contas(inv); return `<tr class="border-b border-slate-100 hover:bg-slate-50">
               <td class="py-2 pr-3">${esc(inv.nome)}<br><span class="text-[10px] text-slate-400 font-mono">${esc(inv.login)}</span></td><td class="py-2 pr-3">${dt(inv.inicio)}</td><td class="py-2 pr-3">${hr(inv.inicio)}</td><td class="py-2 pr-3">${inv.fim ? hr(inv.fim) : '—'}</td><td class="py-2 pr-3">${inv.fim ? dur(inv.inicio, inv.fim) : '—'}</td>
-              <td class="py-2 pr-3 text-right font-bold">${c.total}</td><td class="py-2 pr-3 text-right text-emerald-700 font-bold">${c.ok}</td><td class="py-2 pr-3 text-right font-bold">${c.nc}</td><td class="py-2 pr-3 text-right">${fmtN(c.pacotes)}</td><td class="py-2 pr-3 text-right font-bold">${fmtN(c.unidades)}</td>
+              <td class="py-2 pr-3 text-right font-bold">${c.total}</td><td class="py-2 pr-3 text-right text-emerald-700 font-bold">${c.ok}</td><td class="py-2 pr-3 text-right font-bold">${c.nc}</td><td class="py-2 pr-3 text-right font-bold text-rose-700">${c.x}</td><td class="py-2 pr-3 text-right">${fmtN(c.pacotes)}</td><td class="py-2 pr-3 text-right font-bold">${fmtN(c.unidades)}</td>
               <td class="py-2 pr-3">${tag(inv)}</td><td class="py-2 text-right whitespace-nowrap">${inv.status === 'andamento' && inv.login === u.login ? `<button onclick="isopContinuar('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white mr-1">Continuar</button>` : ''}<button onclick="isopVer('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border border-slate-300 text-slate-700 hover:bg-white">Ver</button></td></tr>`; }).join('')}</tbody></table></div>`
           : '<p class="text-sm text-slate-400 mt-4">Nenhum inventário de isopor ainda.</p>'}`)}</div>`;
       }
       function htmlDetalhe(inv) {
         const c = contas(inv), ap = podeApagar();
         const info = (r, v) => `<div><p class="text-[10px] font-bold uppercase text-slate-400">${r}</p><p class="text-sm font-bold text-slate-800">${v}</p></div>`;
-        const res = it => it.st === 'ok' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-emerald-600">Contado</span>' : it.st === 'nc' ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-slate-600">NC</span>${it.auto ? ' <span class="text-[10px] text-slate-400">no encerramento</span>' : ''}` : '<span class="text-[11px] text-amber-700 font-bold">Pendente</span>';
+        const res = it => it.st === 'ok' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-emerald-600">Contado</span>' : it.st === 'x' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-rose-600">Não existe</span>' : it.st === 'nc' ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-slate-600">NC</span>${it.auto ? ' <span class="text-[10px] text-slate-400">no encerramento</span>' : ''}` : '<span class="text-[11px] text-amber-700 font-bold">Pendente</span>';
         return `<div class="max-w-6xl space-y-5">${cartao(`<div class="flex flex-wrap items-center gap-2">${btnVoltar('isopVerLista()', 'Voltar para a lista')}
             <button onclick="isopExportar('${inv.id}')" class="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><i class="fa-solid fa-file-excel mr-1"></i>Exportar Excel</button>
             ${ap ? `<button onclick="isopExcluir('${inv.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash mr-1"></i>Excluir</button>` : ''}</div>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
             ${info('Responsável', `${esc(inv.nome)} <span class="text-xs font-mono text-slate-400">${esc(inv.login)}</span>`)}${info('Data', dt(inv.inicio))}${info('Início', hr(inv.inicio))}${info('Fim', inv.fim ? hr(inv.fim) : '—')}
             ${info('Duração', inv.fim ? dur(inv.inicio, inv.fim) : '—')}${info('Situação', inv.status === 'finalizado' ? 'Finalizado' : inv.status === 'abandonado' ? 'Abandonado (salvo)' : 'Em andamento')}
-            ${info('Resultado', `<span class="text-emerald-700">${c.ok} contados</span> · ${c.nc} NC${c.pend ? ` · <span class="text-amber-700">${c.pend} pend.</span>` : ''}`)}${info('Total', `${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.`)}
+            ${info('Resultado', `<span class="text-emerald-700">${c.ok} contados</span> · ${c.nc} NC${c.x ? ` · <span class="text-rose-700">${c.x} não existe</span>` : ''}${c.pend ? ` · <span class="text-amber-700">${c.pend} pend.</span>` : ''}`)}${info('Total', `${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.`)}
           </div>
           ${inv.ciente ? `<div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"><p class="font-bold mb-1"><i class="fa-solid fa-signature mr-1"></i>Declaração ao encerrar (${dt(inv.ciente.em)} ${hr(inv.ciente.em)})</p><p>${esc(inv.ciente.texto)}</p><p class="mt-1">Assinado: <b>${esc(inv.ciente.assinatura)}</b></p></div>` : ''}`)}
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-xs"><thead class="bg-slate-50"><tr class="text-left text-[10px] uppercase text-slate-500">
@@ -4941,7 +4970,7 @@
           inv.ciente = { texto: window.__isopCiente || '', assinatura: a.value.trim().toUpperCase(), em: agora, qtd: pend.length };
         }
         inv.status = 'finalizado'; inv.fim = agora; gravar(inv); const c = contas(inv);
-        try { tbxLog(MOD, 'Finalizou inventário', `${c.total} SKU(s): ${c.ok} contado(s), ${c.nc} NC${pend.length ? ` (${pend.length} sem contagem, declarado)` : ''} · ${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.`); } catch (e) {}
+        try { tbxLog(MOD, 'Finalizou inventário', `${c.total} SKU(s): ${c.ok} contado(s), ${c.nc} NC${pend.length ? ` (${pend.length} sem contagem, declarado)` : ''} · ${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.${c.x ? ` · ${c.x} não existe` : ''}`); } catch (e) {}
         fecharModal(); atualId = null; detId = inv.id; tela = 'detalhe'; render(); window.scrollTo(0, 0);
       };
       window.isopAbandonar = () => {
@@ -4973,7 +5002,7 @@
       window.isopExportar = id => {
         const inv = ler(id); if (!inv) return; if (!window.XLSX) { alert('Não foi possível gerar o Excel agora.'); return; }
         const linhas = inv.itens.map(it => ({ 'SKU': it.sku, 'Descrição': it.descricao, 'Unidades por pacote': it.qtdPacote, 'Pacotes inteiros': it.st === 'ok' ? it.pacotes : '', 'Meio pacote': it.st === 'ok' ? (it.meio ? 'Sim' : 'Não') : '',
-          'Pacotes (total)': it.st === 'ok' ? (it.pacotes || 0) + (it.meio ? 0.5 : 0) : '', 'Unidades': it.st === 'ok' ? it.total : '', 'Resultado': it.st === 'ok' ? 'Contado' : it.st === 'nc' ? 'NC' + (it.auto ? ' (no encerramento)' : '') : 'Pendente', 'Conferido em': it.em ? `${dt(it.em)} ${hr(it.em)}` : '' }));
+          'Pacotes (total)': it.st === 'ok' ? (it.pacotes || 0) + (it.meio ? 0.5 : 0) : '', 'Unidades': it.st === 'ok' ? it.total : '', 'Resultado': it.st === 'ok' ? 'Contado' : it.st === 'x' ? 'Não existe' : it.st === 'nc' ? 'NC' + (it.auto ? ' (no encerramento)' : '') : 'Pendente', 'Conferido em': it.em ? `${dt(it.em)} ${hr(it.em)}` : '' }));
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), 'Isopor');
         const cab = [['Inventário de Isopor'], ['Responsável', `${inv.nome} (${inv.login})`], ['Início', `${dt(inv.inicio)} ${hr(inv.inicio)}`], ['Fim', inv.fim ? `${dt(inv.fim)} ${hr(inv.fim)}` : '—'], ['Situação', inv.status]];
         if (inv.ciente) cab.push(['Declaração', inv.ciente.texto], ['Assinatura', inv.ciente.assinatura]);
