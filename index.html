@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261211-143000">
+  <meta name="tbx-versao" content="20261211-160000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4681,9 +4681,11 @@
 
     // INVENTÁRIO DE ISOPOR — tela independente (não mexe em nenhum outro depósito ou inventário).
     // Cadastro: tbx_isopor_cad = [{ id, sku, descricao, qtdPacote, criadoEm, por }]   (qtdPacote = unidades em 1 pacote)
-    // Cada inventário numa chave própria: tbx_isoporinv_<id> = { id, login, nome, inicio, fim, status: 'andamento'|'finalizado'|'abandonado',
-    //   itens: [{ sku, descricao, qtdPacote, st: ''|'ok'|'nc', pacotes, meio, total, em, auto }], ciente: { texto, assinatura, em, qtd } }
-    //   total (unidades) = (pacotes + meio pacote) × qtdPacote
+    // Cada inventário numa chave própria: tbx_isoporinv_<id> = { id, login, nome, inicio, fim, status: 'andamento'|'finalizado'|'abandonado', modo: 'registros',
+    //   cad: [{ sku, descricao, qtdPacote }] (cópia do cadastro no início), registros: [{ id, sku, descricao, qtdPacote, tipo: 'inteiro'|'meio', qtd, em }],
+    //   ciente: { texto, assinatura, em, qtd } }
+    //   Total por SKU = soma de todos os registros: sacos inteiros + meios sacos ÷ 2; unidades = total × qtdPacote.
+    //   (Inventários antigos, por SKU, têm itens: [{ sku, st, pacotes, meio, total, ... }] e continuam aparecendo.)
     (function () {
       const PRE = 'tbx_isoporinv_', CAD = 'tbx_isopor_cad', MOD = 'Inventário de isopor';
       const $ = id => document.getElementById(id);
@@ -4702,14 +4704,31 @@
       const gravar = inv => localStorage.setItem(PRE + inv.id, JSON.stringify(inv));
       function todos() {
         const out = [];
-        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PRE)) { const v = ler(k.slice(PRE.length)); if (v && v.id && Array.isArray(v.itens)) out.push(v); } }
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PRE)) { const v = ler(k.slice(PRE.length)); if (v && v.id && (Array.isArray(v.itens) || Array.isArray(v.registros))) out.push(v); } }
         return out.sort((a, b) => (b.inicio || '').localeCompare(a.inicio || ''));
       }
       const minhaAberta = () => { const u = eu(); return todos().find(x => x.status === 'andamento' && x.login && x.login === u.login) || null; };
-      const contas = inv => { const c = { ok: 0, nc: 0, x: 0, pend: 0, total: inv.itens.length, pacotes: 0, unidades: 0 }; inv.itens.forEach(it => { if (it.st === 'ok') { c.ok++; c.pacotes += (it.pacotes || 0) + (it.meio ? 0.5 : 0); c.unidades += it.total || 0; } else if (it.st === 'nc') c.nc++; else if (it.st === 'x') c.x++; else c.pend++; }); return c; };
+      const ehNovo = inv => Array.isArray(inv.registros);
+      // Uma linha por SKU com a soma de todos os registros (ou, nos inventários antigos, o que foi contado por SKU)
+      function resumo(inv) {
+        const sku = (a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true });
+        if (ehNovo(inv)) {
+          const mapa = new Map(), novaLinha = x => ({ sku: x.sku, descricao: x.descricao || '', qtdPacote: Number(x.qtdPacote) || 0, inteiros: 0, meios: 0, nReg: 0 });
+          (inv.cad || []).forEach(x => mapa.set(norm(x.sku), novaLinha(x)));
+          inv.registros.forEach(g => { const k = norm(g.sku); let l = mapa.get(k); if (!l) { l = novaLinha(g); mapa.set(k, l); }
+            if (g.tipo === 'meio') l.meios += Number(g.qtd) || 0; else l.inteiros += Number(g.qtd) || 0; l.nReg++; });
+          return [...mapa.values()].map(l => Object.assign(l, { pacotes: l.inteiros + l.meios / 2, unidades: (l.inteiros + l.meios / 2) * l.qtdPacote, st: l.nReg ? 'ok' : inv.status === 'andamento' ? '' : 'zero' })).sort(sku);
+        }
+        return (inv.itens || []).map(it => { const ok = it.st === 'ok';
+          return { sku: it.sku, descricao: it.descricao || '', qtdPacote: Number(it.qtdPacote) || 0, inteiros: ok ? it.pacotes || 0 : 0, meios: ok && it.meio ? 1 : 0, nReg: ok ? 1 : 0,
+            pacotes: ok ? (it.pacotes || 0) + (it.meio ? 0.5 : 0) : 0, unidades: ok ? it.total || 0 : 0, st: it.st, auto: it.auto }; });
+      }
+      const contas = inv => { const r = resumo(inv), c = { skus: r.length, contados: 0, zero: 0, registros: 0, inteiros: 0, meios: 0, pacotes: 0, unidades: 0 };
+        r.forEach(l => { if (l.nReg) c.contados++; else c.zero++; c.inteiros += l.inteiros; c.meios += l.meios; c.pacotes += l.pacotes; c.unidades += l.unidades; });
+        c.registros = ehNovo(inv) ? inv.registros.length : c.contados; return c; };
       const podeApagar = () => { try { return !!(window.tbxPodeApagar && tbxPodeApagar()); } catch (e) { return false; } };
 
-      let tela = 'inicio', atualId = null, filtro = 'todos', busca = '', detId = null, cadEdit = null;
+      let tela = 'inicio', atualId = null, detId = null, cadEdit = null;
       const cartao = (corpo, extra = '') => `<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 ${extra}">${corpo}</div>`;
       const btnVoltar = (acao, txt = 'Voltar') => `<button onclick="${acao}" class="text-xs font-bold text-slate-500 hover:text-slate-800"><i class="fa-solid fa-arrow-left mr-1"></i>${txt}</button>`;
 
@@ -4726,17 +4745,17 @@
         const ab = minhaAberta(), u = eu(), nCad = cadLer().length;
         const aviso = ab ? (() => { const c = contas(ab); return `<div class="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center gap-3">
             <div class="flex-1 min-w-[220px]"><p class="text-sm font-bold text-amber-900"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Você tem uma contagem de isopor em andamento</p>
-            <p class="text-xs text-amber-800 mt-0.5">Começou ${dt(ab.inicio)} às ${hr(ab.inicio)} · ${c.total - c.pend} de ${c.total} SKUs conferidos</p></div>
+            <p class="text-xs text-amber-800 mt-0.5">Começou ${dt(ab.inicio)} às ${hr(ab.inicio)} · ${c.registros} registro(s) feitos</p></div>
             <button onclick="isopContinuar('${ab.id}')" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-bold"><i class="fa-solid fa-play mr-1"></i>Continuar contagem</button></div>`; })() : '';
         const bt = (acao, ic, t, d, cls) => `<button onclick="${acao}" class="text-left rounded-xl border-2 ${cls} p-5 transition"><i class="fa-solid ${ic} text-2xl"></i><p class="mt-3 text-base font-bold text-slate-800">${t}</p><p class="text-xs text-slate-500 mt-1">${d}</p></button>`;
         return `<div class="max-w-4xl space-y-5">${cartao(`
           <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-cubes-stacked text-tbx-navy mr-2"></i>Inventário de Isopor</h3>
-          <p class="text-xs text-slate-500 mt-1">Conte por <b>pacote</b>: informe quantos pacotes tem de cada SKU e marque <b>meio pacote</b> quando houver metade de um pacote. As unidades são calculadas pelo cadastro. Fica salvo aqui, com o seu login (${esc(u.nome)}).</p>
+          <p class="text-xs text-slate-500 mt-1">Conte por <b>registros</b>: a cada lugar onde encontrar isopor, digite o SKU, escolha <b>saco inteiro</b> ou <b>meio saco</b> e a quantidade. O mesmo SKU pode ser registrado várias vezes; no final a plataforma soma tudo por SKU. Fica salvo aqui, com o seu login (${esc(u.nome)}).</p>
           ${aviso}
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5">
             ${bt('isopNovo()', 'fa-play text-tbx-navy', 'Iniciar inventário', `${nCad} SKU(s) cadastrado(s).`, 'border-tbx-navy/20 hover:border-tbx-navy bg-blue-50/40')}
             ${bt('isopVerLista()', 'fa-list-check text-slate-500', 'Ver inventários', 'Todos os inventários de isopor feitos: quem fez, data, horário e resultado.', 'border-slate-200 hover:border-slate-400 bg-white')}
-            ${bt("isopIr('cad')", 'fa-tags text-amber-600', 'Cadastro de isopor', 'SKUs e quantas unidades vêm em cada pacote.', 'border-amber-200 hover:border-amber-400 bg-amber-50/40')}
+            ${bt("isopIr('cad')", 'fa-tags text-amber-600', 'Cadastro de isopor', 'SKUs e quantas unidades vêm em cada saco.', 'border-amber-200 hover:border-amber-400 bg-amber-50/40')}
           </div>`)}</div>`;
       }
 
@@ -4797,82 +4816,93 @@
         render(); alert(`${novos} SKU(s) cadastrado(s) e ${atual} atualizado(s).` + (erros.length ? '\n\nNão entraram:\n' + erros.join('\n') : ''));
       };
 
-      // ---------- CONTAGEM ----------
-      const visivel = it => {
-        if (filtro === 'pend' && it.st) return false;
-        if (filtro !== 'todos' && filtro !== 'pend' && it.st !== filtro) return false;
-        if (busca) { const b = norm(busca); if (!norm(it.sku).includes(b) && !norm(it.descricao).includes(b)) return false; }
-        return true;
+      // ---------- CONTAGEM (por registros) ----------
+      // Cada registro = SKU + tipo (saco inteiro / meio saco) + quantidade. O mesmo SKU pode ser registrado quantas vezes for preciso.
+      let tipoSel = 'inteiro', ultimoMsg = '';
+      const cadDoInv = (inv, sku) => (inv.cad || []).find(x => norm(x.sku) === norm(sku)) || cadPor(sku);
+      const tipoTxt = (t, q) => t === 'meio' ? (q === 1 ? 'meio saco' : 'meios sacos') : (q === 1 ? 'saco inteiro' : 'sacos inteiros');
+      const resTxt = l => {
+        const p = [];
+        if (l.inteiros) p.push(`${fmtN(l.inteiros)} ${tipoTxt('inteiro', l.inteiros)}`);
+        if (l.meios) p.push(`${fmtN(l.meios)} ${tipoTxt('meio', l.meios)}`);
+        return p.join(' + ') || '0';
       };
-      const proximaPend = (inv, depois = -1) => { const n = inv.itens.length; for (let k = 1; k <= n; k++) { const j = (depois + k) % n; if (!inv.itens[j].st && visivel(inv.itens[j])) return j; } return -1; };
-      function htmlLinha(it, i, prox) {
-        const cor = it.st === 'ok' ? 'bg-emerald-50' : it.st === 'nc' ? 'bg-slate-100' : it.st === 'x' ? 'bg-rose-50' : '';
-        const res = it.st === 'ok' ? `<span class="text-emerald-700 font-bold">${pacTxt(it)} pacote(s) = ${fmtN(it.total)} un.</span>` : it.st === 'nc' ? '<span class="text-slate-600 font-bold">Não contado</span>' : it.st === 'x' ? '<span class="text-rose-700 font-bold">Não existe</span>' : '';
-        return `<div id="isop-l-${i}" class="grid grid-cols-12 items-center gap-x-2 gap-y-2 px-3 py-2.5 border-b border-slate-100 ${cor} ${prox ? 'ring-2 ring-inset ring-tbx-navy' : ''}">
-          <div class="col-span-12 md:col-span-4"><p class="font-mono text-sm font-bold text-slate-800">${esc(it.sku)}</p><p class="text-xs text-slate-500">${esc(it.descricao)}${it.descricao ? ' · ' : ''}${fmtN(it.qtdPacote)} un./pacote</p></div>
-          <div class="col-span-12 md:col-span-5 flex flex-wrap items-center gap-2">
-            <label class="text-xs font-bold text-slate-600">Pacotes <input id="isop-p-${i}" type="number" min="0" step="1" inputmode="numeric" value="${it.st === 'ok' ? esc(it.pacotes) : ''}" onkeydown="if (event.key === 'Enter') isopOk(${i})" oninput="isopPrevia(${i})" class="ml-1 w-20 border border-slate-300 rounded-lg px-2 py-1.5 text-sm text-right font-bold"></label>
-            <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer select-none px-2 py-1.5 rounded-lg border border-slate-300 bg-white"><input id="isop-m-${i}" type="checkbox" ${it.st === 'ok' && it.meio ? 'checked' : ''} onchange="isopPrevia(${i})" class="w-4 h-4"> + meio pacote</label>
-            <span id="isop-v-${i}" class="text-xs text-slate-500"></span>
-          </div>
-          <div class="col-span-12 md:col-span-3 flex items-center justify-end gap-1.5">
-            <span class="text-xs mr-auto md:mr-1">${res}</span>
-            <button onclick="isopOk(${i})" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'ok' ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-700 border border-emerald-300 hover:bg-emerald-50'}">OK</button>
-            <button onclick="isopNc(${i})" title="Não contado" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'nc' ? 'bg-slate-600 text-white' : 'bg-white text-slate-500 border border-slate-300 hover:border-slate-500'}">NC</button>
-            <button onclick="isopX(${i})" title="Não existe: o item cadastrado não existe aqui" class="h-9 px-3 rounded-lg text-sm font-black ${it.st === 'x' ? 'bg-rose-600 text-white' : 'bg-white text-rose-600 border border-rose-300 hover:bg-rose-50'}">X</button>
-          </div></div>`;
-      }
       function htmlContar(inv) {
-        const c = contas(inv), pct = c.total ? Math.round((c.total - c.pend) / c.total * 100) : 0, prox = proximaPend(inv);
-        const chip = (k, t, n) => `<button onclick="isopFiltro('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${filtro === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-300'}">${t} (${n})</button>`;
-        const linhas = inv.itens.map((it, i) => visivel(it) ? htmlLinha(it, i, i === prox) : '').join('');
+        const c = contas(inv), r = resumo(inv), cad = cadLer().slice().sort((a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true }));
+        const regs = inv.registros.slice().reverse(), n = inv.registros.length;
+        const tb = (t, ic, txt, cor) => `<button onclick="isopTipo('${t}')" class="flex-1 h-11 rounded-lg text-sm font-black border-2 ${tipoSel === t ? cor : 'bg-white text-slate-500 border-slate-300 hover:border-slate-500'}"><i class="fa-solid ${ic} mr-1"></i>${txt}</button>`;
         return `<div class="max-w-6xl space-y-4">
           ${cartao(`<div class="flex flex-wrap items-start gap-3">
             <div class="flex-1 min-w-[240px]"><p class="text-base font-bold text-slate-800">Inventário de Isopor</p><p class="text-xs text-slate-500 mt-0.5">Responsável ${esc(inv.nome)} (${esc(inv.login)}) · começou ${dt(inv.inicio)} às ${hr(inv.inicio)}</p></div>
             <button onclick="isopAbandonar()" class="px-4 py-2 rounded-lg text-sm font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-door-open mr-1"></i>Abandonar contagem</button>
             <button onclick="isopFinalizar()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white"><i class="fa-solid fa-flag-checkered mr-1"></i>Finalizar contagem</button></div>
-            <div class="mt-4 h-2.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
-            <p class="text-xs text-slate-600 mt-1.5"><b>${c.total - c.pend}</b> de <b>${c.total}</b> SKUs (${pct}%) · <span class="text-emerald-700 font-bold">${c.ok} contados</span> · <span class="font-bold">${c.nc} NC</span> · <span class="text-rose-700 font-bold">${c.x} não existe</span> · <span class="text-amber-700 font-bold">${c.pend} pendentes</span> · ${fmtN(c.pacotes)} pacote(s) = <b>${fmtN(c.unidades)} un.</b></p>`)}
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
-            <div class="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200">${chip('todos', 'Todos', c.total)}${chip('pend', 'Pendentes', c.pend)}${chip('ok', 'Contados', c.ok)}${chip('nc', 'NC', c.nc)}${chip('x', 'Não existe', c.x)}
-              <input value="${esc(busca)}" oninput="isopBuscar(this.value)" placeholder="Buscar SKU ou descrição" class="ml-auto w-full sm:w-64 border border-slate-300 rounded-lg px-3 py-1.5 text-xs"></div>
-            <div id="isop-linhas">${linhas || '<p class="p-6 text-center text-xs text-slate-400">Nenhum SKU neste filtro.</p>'}</div>
+            <p class="text-xs text-slate-600 mt-3"><b>${n}</b> registro(s) · <b>${c.contados}</b> de ${c.skus} SKU(s) com registro · <b>${fmtN(c.inteiros)}</b> sacos inteiros + <b>${fmtN(c.meios)}</b> meios sacos = <b>${fmtN(c.pacotes)} sacos</b> = <b>${fmtN(c.unidades)} un.</b></p>`)}
+          ${cartao(`<p class="text-sm font-bold text-slate-800"><i class="fa-solid fa-plus-circle text-tbx-navy mr-1"></i>Novo registro</p>
+            <p class="text-xs text-slate-500 mt-0.5">Digite o SKU, escolha <b>saco inteiro</b> ou <b>meio saco</b>, a quantidade e aperte <b>Registrar</b>. Achou o mesmo SKU de novo mais à frente? É só registrar de novo: no final tudo é somado.</p>
+            <datalist id="isop-dl">${cad.map(x => `<option value="${esc(x.sku)}">${esc(x.descricao)}</option>`).join('')}</datalist>
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 mt-3 items-end">
+              <label class="md:col-span-4 text-xs font-bold text-slate-600">SKU<input id="isop-r-sku" list="isop-dl" autocomplete="off" data-sem-corretor spellcheck="false" oninput="isopSkuInfo()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); const q = document.getElementById('isop-r-qtd'); q.focus(); q.select(); }" class="mt-1 w-full border-2 border-slate-300 rounded-lg px-3 py-2 text-base font-mono font-bold uppercase"></label>
+              <div class="md:col-span-4 flex gap-2">${tb('inteiro', 'fa-box', 'Saco inteiro', 'bg-tbx-navy text-white border-tbx-navy')}${tb('meio', 'fa-box-open', 'Meio saco', 'bg-amber-500 text-white border-amber-500')}</div>
+              <label class="md:col-span-2 text-xs font-bold text-slate-600">Quantidade<input id="isop-r-qtd" type="number" min="1" step="1" inputmode="numeric" value="1" onkeydown="if (event.key === 'Enter') isopRegistrar()" class="mt-1 w-full border-2 border-slate-300 rounded-lg px-3 py-2 text-base text-right font-bold"></label>
+              <button onclick="isopRegistrar()" class="md:col-span-2 h-11 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-black"><i class="fa-solid fa-check mr-1"></i>Registrar</button>
+            </div>
+            <p id="isop-r-info" class="text-xs text-slate-500 mt-2 min-h-[1rem]"></p>
+            ${ultimoMsg ? `<p class="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800"><i class="fa-solid fa-circle-check mr-1"></i>${ultimoMsg}</p>` : ''}`)}
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            ${cartao(`<p class="text-sm font-bold text-slate-800 mb-2"><i class="fa-solid fa-list-ol text-slate-500 mr-1"></i>Registros (${n})</p>
+              ${n ? `<div class="overflow-x-auto max-h-[480px] overflow-y-auto"><table class="w-full text-xs"><thead class="sticky top-0 bg-white"><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200"><th class="py-1.5 pr-2">Nº</th><th class="py-1.5 pr-2">Hora</th><th class="py-1.5 pr-2">SKU</th><th class="py-1.5 pr-2">Registro</th><th></th></tr></thead>
+                <tbody>${regs.map((g, k) => `<tr class="border-b border-slate-100"><td class="py-1.5 pr-2 font-bold text-slate-400">${n - k}</td><td class="py-1.5 pr-2 text-slate-500">${hr(g.em)}</td><td class="py-1.5 pr-2"><span class="font-mono font-bold">${esc(g.sku)}</span>${g.descricao ? `<br><span class="text-[10px] text-slate-400">${esc(g.descricao)}</span>` : ''}</td>
+                  <td class="py-1.5 pr-2 font-bold ${g.tipo === 'meio' ? 'text-amber-700' : 'text-tbx-navy'}">${fmtN(g.qtd)} ${tipoTxt(g.tipo, g.qtd)}</td><td class="py-1.5 text-right"><button onclick="isopApagarReg('${g.id}')" title="Apagar este registro" class="px-2 py-1 rounded text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash-can"></i></button></td></tr>`).join('')}</tbody></table></div>`
+              : '<p class="text-xs text-slate-400">Nenhum registro ainda.</p>'}`)}
+            ${cartao(`<p class="text-sm font-bold text-slate-800 mb-2"><i class="fa-solid fa-calculator text-emerald-600 mr-1"></i>Total por SKU (soma de todos os registros)</p>${htmlTabelaResumo(r, false)}`)}
           </div></div>`;
       }
-      function lerCampos(inv, i) {
-        const it = inv.itens[i], p = $('isop-p-' + i), m = $('isop-m-' + i);
-        const raw = p ? String(p.value).trim() : '', meio = !!(m && m.checked);
-        if (raw === '' && !meio) return { erro: 'Informe quantos pacotes (pode ser 0 com meio pacote).' };
-        const pac = raw === '' ? 0 : Number(raw);
-        if (!Number.isInteger(pac) || pac < 0) return { erro: 'Pacotes deve ser um número inteiro (para metade, marque "meio pacote").' };
-        return { pacotes: pac, meio, total: (pac + (meio ? 0.5 : 0)) * Number(it.qtdPacote || 0) };
+      function htmlTabelaResumo(r, final) {
+        if (!r.length) return '<p class="text-xs text-slate-400">Nenhum SKU.</p>';
+        return `<div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200"><th class="py-1.5 pr-2">SKU</th>${final ? '<th class="py-1.5 pr-2">Descrição</th><th class="py-1.5 pr-2 text-right">Un./saco</th><th class="py-1.5 pr-2 text-right">Registros</th>' : ''}<th class="py-1.5 pr-2 text-right">Sacos inteiros</th><th class="py-1.5 pr-2 text-right">Meios sacos</th><th class="py-1.5 pr-2 text-right">Total (sacos)</th><th class="py-1.5 pr-2 text-right">Unidades</th>${final ? '<th class="py-1.5 pr-2">Situação</th>' : ''}</tr></thead>
+          <tbody>${r.map(l => `<tr class="border-b border-slate-100 ${l.nReg ? '' : 'text-slate-400'}"><td class="py-1.5 pr-2"><span class="font-mono font-bold">${esc(l.sku)}</span>${!final && l.descricao ? `<br><span class="text-[10px] text-slate-400">${esc(l.descricao)}</span>` : ''}</td>
+            ${final ? `<td class="py-1.5 pr-2">${esc(l.descricao)}</td><td class="py-1.5 pr-2 text-right">${fmtN(l.qtdPacote)}</td><td class="py-1.5 pr-2 text-right">${l.nReg}</td>` : ''}
+            <td class="py-1.5 pr-2 text-right font-bold">${fmtN(l.inteiros)}</td><td class="py-1.5 pr-2 text-right font-bold text-amber-700">${fmtN(l.meios)}</td><td class="py-1.5 pr-2 text-right font-bold">${fmtN(l.pacotes)}</td><td class="py-1.5 pr-2 text-right font-black">${fmtN(l.unidades)}</td>
+            ${final ? `<td class="py-1.5 pr-2 whitespace-nowrap">${situacao(l)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
       }
-      window.isopPrevia = i => { const inv = ler(atualId); if (!inv) return; const r = lerCampos(inv, i), el = $('isop-v-' + i); if (el) el.innerText = r.erro ? '' : `= ${fmtN(r.total)} un.`; };
-      function depois(inv, i) {
-        const sec = $('sec-isopor-inv'), y = window.scrollY; sec.innerHTML = htmlContar(inv); window.scrollTo(0, y);
-        const j = proximaPend(inv, i); const el = j >= 0 && $('isop-l-' + j);
-        if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => { const p = $('isop-p-' + j); if (p) p.focus({ preventScroll: true }); }, 250); }
-      }
-      window.isopOk = i => {
+      const situacao = l => l.st === 'ok' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-emerald-600">Contado</span>'
+        : l.st === 'x' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-rose-600">Não existe</span>'
+        : l.st === 'nc' ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-slate-600">NC</span>${l.auto ? ' <span class="text-[10px] text-slate-400">no encerramento</span>' : ''}`
+        : l.st === 'zero' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-slate-500">Não encontrado (0)</span>'
+        : '<span class="text-[11px] text-amber-700 font-bold">Sem registro</span>';
+      const situacaoTxt = l => l.st === 'ok' ? 'Contado' : l.st === 'x' ? 'Não existe' : l.st === 'nc' ? 'NC' + (l.auto ? ' (no encerramento)' : '') : l.st === 'zero' ? 'Não encontrado (0)' : 'Sem registro';
+      window.isopTipo = t => {
+        tipoSel = t === 'meio' ? 'meio' : 'inteiro';
+        const sku = $('isop-r-sku') ? $('isop-r-sku').value : '', q = $('isop-r-qtd') ? $('isop-r-qtd').value : '1';
+        render(); if ($('isop-r-sku')) { $('isop-r-sku').value = sku; $('isop-r-qtd').value = q; isopSkuInfo(); (sku ? $('isop-r-qtd') : $('isop-r-sku')).focus(); }
+      };
+      window.isopSkuInfo = () => {
+        const el = $('isop-r-info'), v = ($('isop-r-sku') || {}).value || ''; if (!el) return;
+        if (!v.trim()) { el.innerHTML = ''; return; }
+        const inv = ler(atualId), x = inv && cadDoInv(inv, v);
+        if (!x) { el.innerHTML = '<span class="text-rose-600 font-bold">SKU não está no cadastro de isopor.</span>'; return; }
+        const l = resumo(inv).find(y => norm(y.sku) === norm(x.sku));
+        el.innerHTML = `<b>${esc(x.sku)}</b>${x.descricao ? ' · ' + esc(x.descricao) : ''} · ${fmtN(x.qtdPacote)} un./saco${l && l.nReg ? ` · já registrado: <b>${resTxt(l)}</b>` : ''}`;
+      };
+      window.isopRegistrar = () => {
         const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render();
-        const r = lerCampos(inv, i); if (r.erro) { alert(r.erro); const p = $('isop-p-' + i); if (p) p.focus(); return; }
-        Object.assign(inv.itens[i], { st: 'ok', pacotes: r.pacotes, meio: r.meio, total: r.total, em: new Date().toISOString() }); delete inv.itens[i].auto;
-        gravar(inv); depois(inv, i);
+        const v = ($('isop-r-sku').value || '').trim(), q = Number(String($('isop-r-qtd').value).trim());
+        if (!v) { alert('Digite o SKU.'); $('isop-r-sku').focus(); return; }
+        const x = cadDoInv(inv, v);
+        if (!x) { alert(`O SKU ${v.toUpperCase()} não está no cadastro de isopor. Cadastre primeiro (Cadastro de isopor) ou confira o código.`); $('isop-r-sku').focus(); return; }
+        if (!Number.isInteger(q) || q < 1) { alert('A quantidade deve ser um número inteiro (1, 2, 3...).'); $('isop-r-qtd').focus(); return; }
+        if (!(inv.cad || []).some(y => norm(y.sku) === norm(x.sku))) (inv.cad = inv.cad || []).push({ sku: x.sku, descricao: x.descricao || '', qtdPacote: Number(x.qtdPacote) || 0 });
+        inv.registros.push({ id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), sku: x.sku, descricao: x.descricao || '', qtdPacote: Number(x.qtdPacote) || 0, tipo: tipoSel, qtd: q, em: new Date().toISOString() });
+        gravar(inv);
+        ultimoMsg = `Registro ${inv.registros.length}: ${fmtN(q)} ${tipoTxt(tipoSel, q)} de ${esc(x.sku)}`;
+        render(); setTimeout(() => { const s = $('isop-r-sku'); if (s) s.focus(); }, 30);
       };
-      window.isopNc = i => {
-        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render(); const it = inv.itens[i];
-        if (it.st === 'nc') { it.st = ''; delete it.em; } else { Object.assign(it, { st: 'nc', em: new Date().toISOString() }); delete it.pacotes; delete it.meio; delete it.total; }
-        delete it.auto; gravar(inv); depois(inv, i);
+      window.isopApagarReg = id => {
+        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render();
+        const i = inv.registros.findIndex(g => g.id === id); if (i < 0) return; const g = inv.registros[i];
+        if (!confirm(`Apagar o registro ${i + 1} (${fmtN(g.qtd)} ${tipoTxt(g.tipo, g.qtd)} de ${g.sku})?`)) return;
+        inv.registros.splice(i, 1); gravar(inv); ultimoMsg = ''; render();
       };
-      // X: o item do cadastro não existe aqui (fica registrado como "Não existe", com 0 unidades)
-      window.isopX = i => {
-        const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return render(); const it = inv.itens[i];
-        if (it.st === 'x') { it.st = ''; delete it.em; } else { Object.assign(it, { st: 'x', pacotes: 0, meio: false, total: 0, em: new Date().toISOString() }); }
-        delete it.auto; gravar(inv); depois(inv, i);
-      };
-      window.isopFiltro = k => { filtro = k; render(); };
-      window.isopBuscar = v => { busca = v; const inv = ler(atualId); if (!inv) return; const box = $('isop-linhas'), prox = proximaPend(inv);
-        if (box) box.innerHTML = inv.itens.map((it, i) => visivel(it) ? htmlLinha(it, i, i === prox) : '').join('') || '<p class="p-6 text-center text-xs text-slate-400">Nenhum SKU neste filtro.</p>'; };
 
       // ---------- LISTA / DETALHE ----------
       const tag = inv => inv.status === 'finalizado' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Finalizado</span>'
@@ -4884,30 +4914,29 @@
           <h3 class="text-base font-bold text-slate-800 mt-3"><i class="fa-solid fa-list-check text-slate-500 mr-2"></i>Inventários de isopor</h3>
           ${l.length ? `<div class="overflow-x-auto mt-4"><table class="w-full text-xs"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200">
             <th class="py-2 pr-3">Responsável</th><th class="py-2 pr-3">Data</th><th class="py-2 pr-3">Início</th><th class="py-2 pr-3">Fim</th><th class="py-2 pr-3">Duração</th>
-            <th class="py-2 pr-3 text-right">SKUs</th><th class="py-2 pr-3 text-right">Contados</th><th class="py-2 pr-3 text-right">NC</th><th class="py-2 pr-3 text-right">Não existe</th><th class="py-2 pr-3 text-right">Pacotes</th><th class="py-2 pr-3 text-right">Unidades</th><th class="py-2 pr-3">Situação</th><th></th></tr></thead>
+            <th class="py-2 pr-3 text-right">Registros</th><th class="py-2 pr-3 text-right">SKUs contados</th><th class="py-2 pr-3 text-right">Sacos inteiros</th><th class="py-2 pr-3 text-right">Meios sacos</th><th class="py-2 pr-3 text-right">Total (sacos)</th><th class="py-2 pr-3 text-right">Unidades</th><th class="py-2 pr-3">Situação</th><th></th></tr></thead>
             <tbody>${l.map(inv => { const c = contas(inv); return `<tr class="border-b border-slate-100 hover:bg-slate-50">
               <td class="py-2 pr-3">${esc(inv.nome)}<br><span class="text-[10px] text-slate-400 font-mono">${esc(inv.login)}</span></td><td class="py-2 pr-3">${dt(inv.inicio)}</td><td class="py-2 pr-3">${hr(inv.inicio)}</td><td class="py-2 pr-3">${inv.fim ? hr(inv.fim) : '—'}</td><td class="py-2 pr-3">${inv.fim ? dur(inv.inicio, inv.fim) : '—'}</td>
-              <td class="py-2 pr-3 text-right font-bold">${c.total}</td><td class="py-2 pr-3 text-right text-emerald-700 font-bold">${c.ok}</td><td class="py-2 pr-3 text-right font-bold">${c.nc}</td><td class="py-2 pr-3 text-right font-bold text-rose-700">${c.x}</td><td class="py-2 pr-3 text-right">${fmtN(c.pacotes)}</td><td class="py-2 pr-3 text-right font-bold">${fmtN(c.unidades)}</td>
+              <td class="py-2 pr-3 text-right font-bold">${c.registros}</td><td class="py-2 pr-3 text-right text-emerald-700 font-bold">${c.contados} de ${c.skus}</td><td class="py-2 pr-3 text-right">${fmtN(c.inteiros)}</td><td class="py-2 pr-3 text-right text-amber-700">${fmtN(c.meios)}</td><td class="py-2 pr-3 text-right font-bold">${fmtN(c.pacotes)}</td><td class="py-2 pr-3 text-right font-bold">${fmtN(c.unidades)}</td>
               <td class="py-2 pr-3">${tag(inv)}</td><td class="py-2 text-right whitespace-nowrap">${inv.status === 'andamento' && inv.login === u.login ? `<button onclick="isopContinuar('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white mr-1">Continuar</button>` : ''}<button onclick="isopVer('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border border-slate-300 text-slate-700 hover:bg-white">Ver</button></td></tr>`; }).join('')}</tbody></table></div>`
           : '<p class="text-sm text-slate-400 mt-4">Nenhum inventário de isopor ainda.</p>'}`)}</div>`;
       }
       function htmlDetalhe(inv) {
-        const c = contas(inv), ap = podeApagar();
-        const info = (r, v) => `<div><p class="text-[10px] font-bold uppercase text-slate-400">${r}</p><p class="text-sm font-bold text-slate-800">${v}</p></div>`;
-        const res = it => it.st === 'ok' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-emerald-600">Contado</span>' : it.st === 'x' ? '<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-rose-600">Não existe</span>' : it.st === 'nc' ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white bg-slate-600">NC</span>${it.auto ? ' <span class="text-[10px] text-slate-400">no encerramento</span>' : ''}` : '<span class="text-[11px] text-amber-700 font-bold">Pendente</span>';
+        const c = contas(inv), r = resumo(inv), ap = podeApagar(), novo = ehNovo(inv);
+        const info = (rt, v) => `<div><p class="text-[10px] font-bold uppercase text-slate-400">${rt}</p><p class="text-sm font-bold text-slate-800">${v}</p></div>`;
         return `<div class="max-w-6xl space-y-5">${cartao(`<div class="flex flex-wrap items-center gap-2">${btnVoltar('isopVerLista()', 'Voltar para a lista')}
             <button onclick="isopExportar('${inv.id}')" class="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><i class="fa-solid fa-file-excel mr-1"></i>Exportar Excel</button>
             ${ap ? `<button onclick="isopExcluir('${inv.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-rose-300 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash mr-1"></i>Excluir</button>` : ''}</div>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
             ${info('Responsável', `${esc(inv.nome)} <span class="text-xs font-mono text-slate-400">${esc(inv.login)}</span>`)}${info('Data', dt(inv.inicio))}${info('Início', hr(inv.inicio))}${info('Fim', inv.fim ? hr(inv.fim) : '—')}
             ${info('Duração', inv.fim ? dur(inv.inicio, inv.fim) : '—')}${info('Situação', inv.status === 'finalizado' ? 'Finalizado' : inv.status === 'abandonado' ? 'Abandonado (salvo)' : 'Em andamento')}
-            ${info('Resultado', `<span class="text-emerald-700">${c.ok} contados</span> · ${c.nc} NC${c.x ? ` · <span class="text-rose-700">${c.x} não existe</span>` : ''}${c.pend ? ` · <span class="text-amber-700">${c.pend} pend.</span>` : ''}`)}${info('Total', `${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.`)}
+            ${info('Resultado', `${c.registros} registro(s) · <span class="text-emerald-700">${c.contados} de ${c.skus} SKU(s) contados</span>${c.zero ? ` · ${c.zero} sem registro` : ''}`)}${info('Total', `${fmtN(c.inteiros)} inteiros + ${fmtN(c.meios)} meios = ${fmtN(c.pacotes)} sacos = ${fmtN(c.unidades)} un.`)}
           </div>
           ${inv.ciente ? `<div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"><p class="font-bold mb-1"><i class="fa-solid fa-signature mr-1"></i>Declaração ao encerrar (${dt(inv.ciente.em)} ${hr(inv.ciente.em)})</p><p>${esc(inv.ciente.texto)}</p><p class="mt-1">Assinado: <b>${esc(inv.ciente.assinatura)}</b></p></div>` : ''}`)}
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"><table class="w-full text-xs"><thead class="bg-slate-50"><tr class="text-left text-[10px] uppercase text-slate-500">
-            <th class="px-3 py-2">SKU</th><th class="px-3 py-2">Descrição</th><th class="px-3 py-2 text-right">Un./pacote</th><th class="px-3 py-2 text-right">Pacotes</th><th class="px-3 py-2 text-right">Unidades</th><th class="px-3 py-2">Resultado</th><th class="px-3 py-2">Conferido às</th></tr></thead>
-            <tbody>${inv.itens.map(it => `<tr class="border-t border-slate-100"><td class="px-3 py-1.5 font-mono font-bold">${esc(it.sku)}</td><td class="px-3 py-1.5">${esc(it.descricao)}</td><td class="px-3 py-1.5 text-right">${fmtN(it.qtdPacote)}</td>
-              <td class="px-3 py-1.5 text-right font-bold">${pacTxt(it)}</td><td class="px-3 py-1.5 text-right font-bold">${it.st === 'ok' ? fmtN(it.total) : '—'}</td><td class="px-3 py-1.5 whitespace-nowrap">${res(it)}</td><td class="px-3 py-1.5 text-slate-500">${it.em ? hr(it.em) : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+          ${cartao(`<p class="text-sm font-bold text-slate-800 mb-2"><i class="fa-solid fa-calculator text-emerald-600 mr-1"></i>Total por SKU${novo ? ' (soma de todos os registros)' : ''}</p>${htmlTabelaResumo(r, true)}<p class="text-[11px] text-slate-400 mt-2">Total (sacos) = sacos inteiros + meios sacos ÷ 2. Unidades = total (sacos) × unidades por saco do cadastro.</p>`)}
+          ${novo ? cartao(`<p class="text-sm font-bold text-slate-800 mb-2"><i class="fa-solid fa-list-ol text-slate-500 mr-1"></i>Todos os registros (${inv.registros.length})</p>
+            ${inv.registros.length ? `<div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200"><th class="py-1.5 pr-2">Nº</th><th class="py-1.5 pr-2">Hora</th><th class="py-1.5 pr-2">SKU</th><th class="py-1.5 pr-2">Descrição</th><th class="py-1.5 pr-2">Tipo</th><th class="py-1.5 pr-2 text-right">Quantidade</th></tr></thead>
+              <tbody>${inv.registros.map((g, k) => `<tr class="border-b border-slate-100"><td class="py-1.5 pr-2 text-slate-400 font-bold">${k + 1}</td><td class="py-1.5 pr-2">${hr(g.em)}</td><td class="py-1.5 pr-2 font-mono font-bold">${esc(g.sku)}</td><td class="py-1.5 pr-2">${esc(g.descricao)}</td><td class="py-1.5 pr-2 font-bold ${g.tipo === 'meio' ? 'text-amber-700' : 'text-tbx-navy'}">${g.tipo === 'meio' ? 'Meio saco' : 'Saco inteiro'}</td><td class="py-1.5 pr-2 text-right font-bold">${fmtN(g.qtd)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="text-xs text-slate-400">Nenhum registro.</p>'}`) : ''}</div>`;
       }
 
       // ---------- modais (finalizar / abandonar) ----------
@@ -4920,6 +4949,20 @@
       window.isopFecharModal = fecharModal;
       window.isopNorm = norm;
 
+      // Contagem antiga (por SKU, ainda em andamento) vira o formato de registros, sem perder o que já foi contado.
+      function migrar(inv) {
+        if (ehNovo(inv)) return inv;
+        const agora = new Date().toISOString(), regs = [];
+        (inv.itens || []).forEach(it => {
+          if (it.st !== 'ok') return; const base = { sku: it.sku, descricao: it.descricao || '', qtdPacote: Number(it.qtdPacote) || 0, em: it.em || agora };
+          if (it.pacotes) regs.push(Object.assign({ id: 'r' + Math.random().toString(36).slice(2, 9), tipo: 'inteiro', qtd: it.pacotes }, base));
+          if (it.meio) regs.push(Object.assign({ id: 'r' + Math.random().toString(36).slice(2, 9), tipo: 'meio', qtd: 1 }, base));
+        });
+        inv.cad = (inv.itens || []).map(it => ({ sku: it.sku, descricao: it.descricao || '', qtdPacote: Number(it.qtdPacote) || 0 }));
+        inv.registros = regs; inv.modo = 'registros'; inv.itensAntigos = inv.itens; delete inv.itens;
+        gravar(inv); return inv;
+      }
+
       window.isopAbrir = () => { if (tela === 'contar' && !(atualId && ler(atualId))) tela = 'inicio'; render(); };
       window.isopInicio = () => { tela = 'inicio'; cadEdit = null; render(); };
       window.isopIr = t => { tela = t; cadEdit = null; render(); };
@@ -4929,31 +4972,35 @@
         const cad = cadLer().slice().sort((a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true }));
         if (!cad.length) { alert('Cadastre os SKUs de isopor primeiro (Cadastro de isopor).'); tela = 'cad'; return render(); }
         const u = eu(); if (!u.login) { alert('Entre com o seu login para fazer o inventário.'); return; }
-        if (!confirm(`Iniciar o inventário de isopor com ${cad.length} SKU(s) do cadastro?`)) return;
-        const inv = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), login: u.login, nome: u.nome, inicio: new Date().toISOString(), fim: null, status: 'andamento',
-          itens: cad.map(x => ({ sku: x.sku, descricao: x.descricao || '', qtdPacote: Number(x.qtdPacote) || 0, st: '' })) };
-        gravar(inv); try { tbxLog(MOD, 'Iniciou inventário', `${inv.itens.length} SKU(s)`); } catch (e) {}
-        atualId = inv.id; filtro = 'todos'; busca = ''; tela = 'contar'; render(); window.scrollTo(0, 0);
-        setTimeout(() => { const p = $('isop-p-0'); if (p) p.focus(); }, 50);
+        if (!confirm(`Iniciar o inventário de isopor? (${cad.length} SKU(s) no cadastro)`)) return;
+        const inv = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), login: u.login, nome: u.nome, inicio: new Date().toISOString(), fim: null, status: 'andamento', modo: 'registros',
+          cad: cad.map(x => ({ sku: x.sku, descricao: x.descricao || '', qtdPacote: Number(x.qtdPacote) || 0 })), registros: [] };
+        gravar(inv); try { tbxLog(MOD, 'Iniciou inventário', `${inv.cad.length} SKU(s) no cadastro`); } catch (e) {}
+        atualId = inv.id; tipoSel = 'inteiro'; ultimoMsg = ''; tela = 'contar'; render(); window.scrollTo(0, 0);
+        setTimeout(() => { const s = $('isop-r-sku'); if (s) s.focus(); }, 50);
       };
       window.isopContinuar = id => {
-        const inv = ler(id); if (!inv || inv.status !== 'andamento') return render();
+        let inv = ler(id); if (!inv || inv.status !== 'andamento') return render();
         if (inv.login !== eu().login) { alert(`Esta contagem é de ${inv.nome}. Só quem começou pode continuar.`); return; }
-        atualId = id; filtro = 'todos'; busca = ''; tela = 'contar'; render();
-        const j = proximaPend(inv); const el = j >= 0 && $('isop-l-' + j); if (el) setTimeout(() => { el.scrollIntoView({ block: 'center' }); const p = $('isop-p-' + j); if (p) p.focus({ preventScroll: true }); }, 50);
+        inv = migrar(inv);
+        atualId = id; ultimoMsg = ''; tela = 'contar'; render(); window.scrollTo(0, 0);
+        setTimeout(() => { const s = $('isop-r-sku'); if (s) s.focus(); }, 50);
       };
       window.isopFinalizar = () => {
-        const inv = ler(atualId); if (!inv) return; const pend = inv.itens.filter(it => !it.st), u = eu();
-        if (!pend.length) {
-          modal(`<div class="p-5"><p class="text-base font-bold text-slate-800">Finalizar contagem?</p><p class="text-sm text-slate-600 mt-2">Todos os ${inv.itens.length} SKUs foram conferidos.</p></div>
+        const inv = ler(atualId); if (!inv) return; const u = eu(), c = contas(inv);
+        if (!inv.registros.length) { alert('Nenhum registro foi feito ainda. Registre os sacos encontrados, ou use "Abandonar contagem".'); return; }
+        const zero = resumo(inv).filter(l => !l.nReg);
+        const tot = `<p class="text-sm text-slate-600 mt-2">${c.registros} registro(s) · ${fmtN(c.inteiros)} sacos inteiros + ${fmtN(c.meios)} meios sacos = <b>${fmtN(c.pacotes)} sacos = ${fmtN(c.unidades)} un.</b></p>`;
+        if (!zero.length) {
+          modal(`<div class="p-5"><p class="text-base font-bold text-slate-800">Finalizar contagem?</p>${tot}<p class="text-sm text-slate-600 mt-2">Todos os ${c.skus} SKU(s) do cadastro tiveram registro.</p></div>
             <div class="p-4 border-t border-slate-200 flex justify-end gap-2"><button onclick="isopFecharModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">Voltar</button>
             <button onclick="isopFinalizarOk()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white">Sim, finalizar</button></div>`); return;
         }
-        const texto = `Eu, ${u.nome || inv.nome}, estou ciente de que existem ${pend.length} SKU(s) sem contagem, que ficarão declarados como NÃO CONTADOS (NC).`;
+        const texto = `Eu, ${u.nome || inv.nome}, estou ciente de que existem ${zero.length} SKU(s) do cadastro sem nenhum registro, que ficarão com quantidade 0 (NÃO ENCONTRADOS).`;
         window.__isopCiente = texto;
-        modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-slate-800"><i class="fa-solid fa-flag-checkered text-emerald-600 mr-1"></i>Deseja encerrar o inventário?</p>
-            <p class="text-sm text-slate-600 mt-2">Estes <b>${pend.length}</b> SKU(s) não foram contados e ficarão como <b>não contados (NC)</b>:</p></div>
-          <div class="px-5 py-3 max-h-56 overflow-y-auto bg-slate-50 border-b border-slate-200 text-xs font-mono text-slate-700 space-y-0.5">${pend.map(it => `<p>${esc(it.sku)}${it.descricao ? ' · ' + esc(it.descricao) : ''}</p>`).join('')}</div>
+        modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-slate-800"><i class="fa-solid fa-flag-checkered text-emerald-600 mr-1"></i>Deseja encerrar o inventário?</p>${tot}
+            <p class="text-sm text-slate-600 mt-2">Estes <b>${zero.length}</b> SKU(s) não tiveram nenhum registro e ficarão com <b>0</b>:</p></div>
+          <div class="px-5 py-3 max-h-56 overflow-y-auto bg-slate-50 border-b border-slate-200 text-xs font-mono text-slate-700 space-y-0.5">${zero.map(l => `<p>${esc(l.sku)}${l.descricao ? ' · ' + esc(l.descricao) : ''}</p>`).join('')}</div>
           <div class="p-5 space-y-3"><div class="rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">${esc(texto)}</div>
             <label class="block text-xs font-bold text-slate-600">Para assinar, digite <b>SEM CONTAGEM</b>
               <input id="isop-assina" autocomplete="off" oninput="document.getElementById('isop-fin-btn').disabled = (window.isopNorm(this.value) !== 'sem contagem')" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase"></label></div>
@@ -4963,23 +5010,22 @@
       };
       window.isopFinalizarOk = () => {
         const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return fecharModal();
-        const pend = inv.itens.filter(it => !it.st), agora = new Date().toISOString();
-        if (pend.length) {
+        const zero = resumo(inv).filter(l => !l.nReg), agora = new Date().toISOString();
+        if (zero.length) {
           const a = $('isop-assina'); if (!a || norm(a.value) !== 'sem contagem') return;
-          pend.forEach(it => { it.st = 'nc'; it.auto = true; it.em = agora; });
-          inv.ciente = { texto: window.__isopCiente || '', assinatura: a.value.trim().toUpperCase(), em: agora, qtd: pend.length };
+          inv.ciente = { texto: window.__isopCiente || '', assinatura: a.value.trim().toUpperCase(), em: agora, qtd: zero.length };
         }
         inv.status = 'finalizado'; inv.fim = agora; gravar(inv); const c = contas(inv);
-        try { tbxLog(MOD, 'Finalizou inventário', `${c.total} SKU(s): ${c.ok} contado(s), ${c.nc} NC${pend.length ? ` (${pend.length} sem contagem, declarado)` : ''} · ${fmtN(c.pacotes)} pacote(s) = ${fmtN(c.unidades)} un.${c.x ? ` · ${c.x} não existe` : ''}`); } catch (e) {}
-        fecharModal(); atualId = null; detId = inv.id; tela = 'detalhe'; render(); window.scrollTo(0, 0);
+        try { tbxLog(MOD, 'Finalizou inventário', `${c.registros} registro(s) · ${c.contados} de ${c.skus} SKU(s) · ${fmtN(c.inteiros)} inteiros + ${fmtN(c.meios)} meios = ${fmtN(c.pacotes)} sacos = ${fmtN(c.unidades)} un.${zero.length ? ` · ${zero.length} sem registro (declarado)` : ''}`); } catch (e) {}
+        fecharModal(); atualId = null; ultimoMsg = ''; detId = inv.id; tela = 'detalhe'; render(); window.scrollTo(0, 0);
       };
       window.isopAbandonar = () => {
         const inv = ler(atualId); if (!inv) return; const c = contas(inv);
         modal(`<div class="p-5 border-b border-slate-200"><p class="text-base font-bold text-slate-800"><i class="fa-solid fa-door-open text-rose-600 mr-1"></i>Abandonar contagem</p>
-            <p class="text-sm text-slate-600 mt-2">Você conferiu <b>${c.total - c.pend}</b> de <b>${c.total}</b> SKUs. O que fazer com o que já foi feito?</p></div>
+            <p class="text-sm text-slate-600 mt-2">Você fez <b>${c.registros}</b> registro(s) (${c.contados} SKU(s)). O que fazer com o que já foi feito?</p></div>
           <div class="p-5 space-y-3">
             <button onclick="isopAbandonarSalvar()" class="w-full text-left rounded-xl border-2 border-slate-200 hover:border-tbx-navy p-4"><p class="text-sm font-bold text-slate-800"><i class="fa-solid fa-floppy-disk text-tbx-navy mr-1"></i>Salvar o que foi feito</p>
-              <p class="text-xs text-slate-500 mt-1">Fica registrado em "Ver inventários" como <b>abandonado</b>, com o que foi contado até agora.</p></button>
+              <p class="text-xs text-slate-500 mt-1">Fica registrado em "Ver inventários" como <b>abandonado</b>, com os registros feitos até agora.</p></button>
             <div class="rounded-xl border-2 border-rose-200 p-4"><p class="text-sm font-bold text-rose-700"><i class="fa-solid fa-trash-can mr-1"></i>Sair sem salvar</p>
               <p class="text-xs text-slate-500 mt-1">Apaga esta contagem: nada fica registrado. Para confirmar, digite <b>SAIR SEM SALVAR</b>.</p>
               <div class="flex gap-2 mt-2"><input id="isop-sair" autocomplete="off" oninput="document.getElementById('isop-sair-btn').disabled = (window.isopNorm(this.value) !== 'sair sem salvar')" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase">
@@ -4989,22 +5035,24 @@
       window.isopAbandonarSalvar = () => {
         const inv = ler(atualId); if (!inv || inv.status !== 'andamento') return fecharModal();
         inv.status = 'abandonado'; inv.fim = new Date().toISOString(); gravar(inv); const c = contas(inv);
-        try { tbxLog(MOD, 'Abandonou inventário (salvou o que foi feito)', `${c.total - c.pend} de ${c.total} SKU(s) conferido(s)`); } catch (e) {}
-        fecharModal(); atualId = null; tela = 'lista'; render(); window.scrollTo(0, 0);
+        try { tbxLog(MOD, 'Abandonou inventário (salvou o que foi feito)', `${c.registros} registro(s) · ${c.contados} SKU(s)`); } catch (e) {}
+        fecharModal(); atualId = null; ultimoMsg = ''; tela = 'lista'; render(); window.scrollTo(0, 0);
       };
       window.isopAbandonarDescartar = () => {
         const inv = ler(atualId), a = $('isop-sair'); if (!inv || !a || norm(a.value) !== 'sair sem salvar') return;
-        localStorage.removeItem(PRE + inv.id); try { tbxLog(MOD, 'Abandonou inventário sem salvar', `${inv.itens.length} SKU(s)`); } catch (e) {}
-        fecharModal(); atualId = null; tela = 'inicio'; render(); window.scrollTo(0, 0);
+        localStorage.removeItem(PRE + inv.id); try { tbxLog(MOD, 'Abandonou inventário sem salvar', `${(inv.registros || []).length} registro(s)`); } catch (e) {}
+        fecharModal(); atualId = null; ultimoMsg = ''; tela = 'inicio'; render(); window.scrollTo(0, 0);
       };
       window.isopVerLista = () => { tela = 'lista'; render(); };
       window.isopVer = id => { detId = id; tela = 'detalhe'; render(); window.scrollTo(0, 0); };
       window.isopExportar = id => {
         const inv = ler(id); if (!inv) return; if (!window.XLSX) { alert('Não foi possível gerar o Excel agora.'); return; }
-        const linhas = inv.itens.map(it => ({ 'SKU': it.sku, 'Descrição': it.descricao, 'Unidades por pacote': it.qtdPacote, 'Pacotes inteiros': it.st === 'ok' ? it.pacotes : '', 'Meio pacote': it.st === 'ok' ? (it.meio ? 'Sim' : 'Não') : '',
-          'Pacotes (total)': it.st === 'ok' ? (it.pacotes || 0) + (it.meio ? 0.5 : 0) : '', 'Unidades': it.st === 'ok' ? it.total : '', 'Resultado': it.st === 'ok' ? 'Contado' : it.st === 'x' ? 'Não existe' : it.st === 'nc' ? 'NC' + (it.auto ? ' (no encerramento)' : '') : 'Pendente', 'Conferido em': it.em ? `${dt(it.em)} ${hr(it.em)}` : '' }));
-        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), 'Isopor');
-        const cab = [['Inventário de Isopor'], ['Responsável', `${inv.nome} (${inv.login})`], ['Início', `${dt(inv.inicio)} ${hr(inv.inicio)}`], ['Fim', inv.fim ? `${dt(inv.fim)} ${hr(inv.fim)}` : '—'], ['Situação', inv.status]];
+        const r = resumo(inv), c = contas(inv);
+        const linhas = r.map(l => ({ 'SKU': l.sku, 'Descrição': l.descricao, 'Unidades por saco': l.qtdPacote, 'Registros': l.nReg, 'Sacos inteiros': l.inteiros, 'Meios sacos': l.meios, 'Total (sacos)': l.pacotes, 'Unidades': l.unidades, 'Situação': situacaoTxt(l) }));
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), 'Total por SKU');
+        if (ehNovo(inv)) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(inv.registros.map((g, k) => ({ 'Nº': k + 1, 'Data': dt(g.em), 'Hora': hr(g.em), 'SKU': g.sku, 'Descrição': g.descricao, 'Tipo': g.tipo === 'meio' ? 'Meio saco' : 'Saco inteiro', 'Quantidade': g.qtd }))), 'Registros');
+        const cab = [['Inventário de Isopor'], ['Responsável', `${inv.nome} (${inv.login})`], ['Início', `${dt(inv.inicio)} ${hr(inv.inicio)}`], ['Fim', inv.fim ? `${dt(inv.fim)} ${hr(inv.fim)}` : '—'], ['Situação', inv.status],
+          ['Registros', c.registros], ['Sacos inteiros', c.inteiros], ['Meios sacos', c.meios], ['Total (sacos)', c.pacotes], ['Unidades', c.unidades]];
         if (inv.ciente) cab.push(['Declaração', inv.ciente.texto], ['Assinatura', inv.ciente.assinatura]);
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cab), 'Resumo');
         XLSX.writeFile(wb, `Inventario_isopor_${(inv.inicio || '').slice(0, 10)}.xlsx`);
