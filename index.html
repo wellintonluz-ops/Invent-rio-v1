@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261211-160000">
+  <meta name="tbx-versao" content="20261211-170000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -121,7 +121,7 @@
       }
       // Coloca o armazém dentro do HTML de um iframe do app (antes de qualquer script dele).
       function preparar(html) {
-        const tag = '<script>try{parent.TBXArmazem.instalar(window)}catch(e){}<\/script>';
+        const tag = '<script>try{parent.TBXArmazem.instalar(window)}catch(e){}try{parent.TBXFiltroData.instalar(window)}catch(e){}<\/script>';
         const i = html.search(/<head[^>]*>/i);
         if (i < 0) return tag + html;
         const fim = html.indexOf('>', i) + 1;
@@ -156,6 +156,219 @@
 
       return { pronto, instalar, preparar, salvarAgora: () => gravarIDB(), usandoIndexedDB: () => !falhou && !!db, rota: ROTA, observar: f => observadores.push(f) };
     })();
+
+    // FILTRO DE DATA (igual ao do Excel): em toda tabela com uma coluna de datas aparece um funil no cabeçalho dessa coluna.
+    // Abre uma árvore Ano › Mês › Dia, tudo marcado. Desmarcar um mês desmarca os dias dele; desmarcar o ano desmarca tudo dele.
+    // Só esconde linhas na tela (não apaga nada). Liga sozinho na página e dentro dos apps (iframes) via TBXFiltroData.instalar(window).
+    // Para uma tabela não ter o filtro: <table data-sem-filtro-data>.
+    window.TBXFiltroData = (function () {
+      const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+      const RE_BR = /(?:^|[^\d\/])(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?![\d\/])/, RE_ISO = /(?:^|[^\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])/;
+      const pad = n => String(n).padStart(2, '0');
+      function dataDe(txt) {
+        txt = String(txt || ''); let m = txt.match(RE_BR), a, me, d;
+        if (m) { d = +m[1]; me = +m[2]; a = +m[3]; if (a < 100) a += 2000; }
+        else if ((m = txt.match(RE_ISO))) { a = +m[1]; me = +m[2]; d = +m[3]; }
+        else return null;
+        if (me < 1 || me > 12 || d < 1 || d > 31 || a < 1990 || a > 2100) return null;
+        return `${a}-${pad(me)}-${pad(d)}`;
+      }
+      const CSS = `
+        .tbxfd-btn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:4px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;color:#64748b;cursor:pointer;vertical-align:middle;padding:0;line-height:1;flex-shrink:0}
+        .tbxfd-btn:hover{border-color:#1e3a5f;color:#1e3a5f}
+        .tbxfd-btn.ativo{background:#1e3a5f;border-color:#1e3a5f;color:#fff}
+        .tbxfd-btn svg{width:10px;height:10px;display:block}
+        .tbxfd-pop{position:fixed;z-index:2147483000;width:270px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.28);font:12px/1.35 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1e293b;text-transform:none;letter-spacing:normal;font-weight:400;text-align:left}
+        .tbxfd-pop *{box-sizing:border-box}
+        .tbxfd-tit{padding:9px 12px;border-bottom:1px solid #e2e8f0;font-weight:700;font-size:12px;display:flex;align-items:center;gap:6px}
+        .tbxfd-arv{max-height:300px;overflow-y:auto;padding:6px 8px}
+        .tbxfd-lin{display:flex;align-items:center;gap:5px;padding:2px 0;cursor:pointer;user-select:none;white-space:nowrap}
+        .tbxfd-lin input{width:14px;height:14px;margin:0;cursor:pointer;flex-shrink:0}
+        .tbxfd-seta{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;color:#64748b;cursor:pointer;padding:0;font-size:10px;flex-shrink:0}
+        .tbxfd-sem{width:16px;flex-shrink:0}
+        .tbxfd-n{color:#94a3b8;font-size:11px;margin-left:auto;padding-left:8px}
+        .tbxfd-filhos{padding-left:18px}
+        .tbxfd-rod{display:flex;gap:6px;justify-content:flex-end;padding:8px 10px;border-top:1px solid #e2e8f0}
+        .tbxfd-rod button{border-radius:7px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#475569}
+        .tbxfd-rod .ok{background:#1e3a5f;border-color:#1e3a5f;color:#fff}
+        .tbxfd-rod .limpar{margin-right:auto;border:0;color:#c8102e;padding-left:2px}
+        .tbxfd-info{display:block;font-size:10px;font-weight:700;color:#1e3a5f;text-transform:none;letter-spacing:normal;margin-top:2px;white-space:nowrap}
+        @media print{.tbxfd-btn,.tbxfd-pop,.tbxfd-info{display:none!important}}`;
+      const FUNIL = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M1 2h14l-5.5 6.5V14l-3-1.5V8.5z"/></svg>';
+
+      function instalar(win) {
+        if (!win || win.__tbxfd) return; win.__tbxfd = true;
+        const doc = win.document;
+        // filtros guardados pela "assinatura" da tabela + coluna (sobrevivem quando a tela redesenha a tabela)
+        const estado = new Map();   // chave -> Set de dias (aaaa-mm-dd) DESMARCADOS
+        let obs = null, agendado = 0, pop = null;
+
+        const textoCab = th => (Array.from(th.childNodes).filter(n => !(n.classList && (n.classList.contains('tbxfd-btn') || n.classList.contains('tbxfd-info')))).map(n => n.textContent).join(' ')).replace(/\s+/g, ' ').trim();
+        function cabecalho(tb) {
+          let tr = tb.tHead && tb.tHead.rows.length ? tb.tHead.rows[tb.tHead.rows.length - 1] : null;
+          if (!tr) { const r0 = tb.rows[0]; if (r0 && r0.cells.length && Array.from(r0.cells).every(c => c.tagName === 'TH')) tr = r0; }
+          return tr;
+        }
+        function linhasCorpo(tb, trCab) {
+          const out = [];
+          Array.from(tb.tBodies).forEach(b => Array.from(b.rows).forEach(r => { if (r !== trCab) out.push(r); }));
+          if (!tb.tBodies.length) Array.from(tb.rows).forEach(r => { if (r !== trCab && r.parentNode === tb) out.push(r); });
+          return out;
+        }
+        // posição visual das células (respeita colspan)
+        function celulaNaColuna(tr, col) {
+          let x = 0;
+          for (const c of tr.cells) { const s = c.colSpan || 1; if (col >= x && col < x + s) return s === 1 ? c : null; x += s; }
+          return null;
+        }
+        function colunasCab(trCab) { const out = []; let x = 0; for (const c of trCab.cells) { const s = c.colSpan || 1; out.push({ th: c, col: x, span: s }); x += s; } return out; }
+        const chaveDe = (tb, cab, col) => (tb.id || '') + '|' + cab.map(c => textoCab(c.th)).join('¦') + '|' + col;
+
+        function processar() {
+          agendado = 0;
+          if (obs) obs.disconnect();
+          try {
+            doc.querySelectorAll('table').forEach(tb => {
+              if (tb.hasAttribute('data-sem-filtro-data') || tb.closest('[data-sem-filtro-data], .ficha-folha, .pop-pagina, .avalp-folha, .print-alvo')) return;
+              const trCab = cabecalho(tb); if (!trCab) return;
+              const cab = colunasCab(trCab), linhas = linhasCorpo(tb, trCab);
+              const ocultar = new Set();
+              cab.forEach(({ th, col, span }) => {
+                let btn = Array.from(th.children).find(e => e.classList.contains('tbxfd-btn'));
+                if (span !== 1) { if (btn) btn.remove(); return; }
+                let comData = 0, cheias = 0;
+                const dias = [];
+                linhas.forEach(r => { const c = celulaNaColuna(r, col); const t = c ? c.textContent.trim() : ''; const d = t ? dataDe(t) : null; if (t) cheias++; if (d) comData++; dias.push(d); });
+                const ehData = comData >= 2 && comData >= cheias * 0.6;
+                if (!ehData) { if (btn) btn.remove(); const inf = th.querySelector('.tbxfd-info'); if (inf) inf.remove(); return; }
+                const chave = chaveDe(tb, cab, col);
+                if (!btn) {
+                  btn = doc.createElement('button'); btn.type = 'button'; btn.className = 'tbxfd-btn'; btn.title = 'Filtrar por data (ano, mês, dia)'; btn.innerHTML = FUNIL;
+                  btn.addEventListener('click', ev => { ev.stopPropagation(); ev.preventDefault(); abrir(btn); });
+                  btn.addEventListener('mousedown', ev => ev.stopPropagation());
+                  th.appendChild(btn);
+                }
+                btn.__tbxfd = { tb, col, chave };
+                const fora = estado.get(chave);
+                const ativo = !!(fora && fora.size && dias.some(d => d && fora.has(d)));
+                btn.classList.toggle('ativo', ativo);
+                if (ativo) dias.forEach((d, i) => { if (d && fora.has(d)) ocultar.add(linhas[i]); });
+              });
+              let vis = 0, comD = 0;
+              linhas.forEach(r => {
+                const esconder = ocultar.has(r), marcado = r.hasAttribute('data-tbxfd-oculto');
+                if (esconder && !marcado) { r.setAttribute('data-tbxfd-oculto', '1'); r.dataset.tbxfdDisp = r.style.display || ''; r.style.display = 'none'; }
+                else if (!esconder && marcado) { r.style.display = r.dataset.tbxfdDisp || ''; r.removeAttribute('data-tbxfd-oculto'); delete r.dataset.tbxfdDisp; }
+                if (!esconder) vis++;
+              });
+              // aviso "mostrando X de Y" no cabeçalho da coluna filtrada
+              cab.forEach(({ th }) => {
+                const b = Array.from(th.children).find(e => e.classList.contains('tbxfd-btn')); let inf = th.querySelector('.tbxfd-info');
+                if (b && b.classList.contains('ativo')) { if (!inf) { inf = doc.createElement('span'); inf.className = 'tbxfd-info'; th.appendChild(inf); } inf.textContent = `filtro: ${vis} de ${linhas.length}`; }
+                else if (inf) inf.remove();
+              });
+            });
+          } catch (e) { console.warn('filtro de data:', e); }
+          if (obs) { obs.takeRecords(); obs.observe(doc.body, { childList: true, subtree: true, characterData: true }); }
+        }
+        const agendar = () => { if (!agendado) agendado = win.setTimeout(processar, 120); };
+
+        // ---------- janelinha (árvore Ano › Mês › Dia) ----------
+        function fechar() { if (pop) { pop.remove(); pop = null; } }
+        function abrir(btn) {
+          if (pop && pop.__btn === btn) return fechar();
+          fechar();
+          const { tb, col, chave } = btn.__tbxfd || {}; if (!tb) return;
+          const trCab = cabecalho(tb), linhas = linhasCorpo(tb, trCab);
+          const cont = new Map();
+          linhas.forEach(r => { const c = celulaNaColuna(r, col); const d = c ? dataDe(c.textContent) : null; if (d) cont.set(d, (cont.get(d) || 0) + 1); });
+          if (!cont.size) return;
+          const fora = new Set(estado.get(chave) || []);   // rascunho: só vale ao apertar OK
+          // árvore
+          const anos = new Map();
+          Array.from(cont.keys()).sort().reverse().forEach(d => {
+            const [a, m] = d.split('-');
+            if (!anos.has(a)) anos.set(a, new Map()); const ms = anos.get(a);
+            if (!ms.has(m)) ms.set(m, []); ms.get(m).push(d);
+          });
+          const abertos = new Set();
+          pop = doc.createElement('div'); pop.className = 'tbxfd-pop'; pop.__btn = btn;
+          const nomeCol = textoCab(btn.parentNode) || 'Data';
+          const diasDe = (a, m) => m ? anos.get(a).get(m) : Array.from(anos.get(a).values()).flat();
+          const todos = Array.from(cont.keys());
+          const estadoDe = lista => { const n = lista.filter(d => !fora.has(d)).length; return n === 0 ? 'nada' : n === lista.length ? 'tudo' : 'parte'; };
+          const caixa = (st, acao) => `<input type="checkbox" ${st === 'tudo' ? 'checked' : ''} data-parte="${st === 'parte' ? 1 : 0}" data-acao="${acao}">`;
+          const soma = lista => lista.reduce((s, d) => s + cont.get(d), 0);
+          function desenhar() {
+            let h = `<label class="tbxfd-lin"><span class="tbxfd-sem"></span>${caixa(estadoDe(todos), 'tudo')}<b>(Selecionar tudo)</b><span class="tbxfd-n">${soma(todos)}</span></label>`;
+            anos.forEach((ms, a) => {
+              const la = diasDe(a);
+              h += `<div class="tbxfd-lin"><button type="button" class="tbxfd-seta" data-abre="${a}">${abertos.has(a) ? '▼' : '▶'}</button><label class="tbxfd-lin" style="flex:1">${caixa(estadoDe(la), 'a:' + a)}<b>${a}</b><span class="tbxfd-n">${soma(la)}</span></label></div>`;
+              if (!abertos.has(a)) return;
+              h += '<div class="tbxfd-filhos">';
+              ms.forEach((ds, m) => {
+                const km = a + '-' + m;
+                h += `<div class="tbxfd-lin"><button type="button" class="tbxfd-seta" data-abre="${km}">${abertos.has(km) ? '▼' : '▶'}</button><label class="tbxfd-lin" style="flex:1">${caixa(estadoDe(ds), 'm:' + km)}${MESES[+m - 1]}<span class="tbxfd-n">${soma(ds)}</span></label></div>`;
+                if (abertos.has(km)) h += '<div class="tbxfd-filhos">' + ds.map(d => `<label class="tbxfd-lin"><span class="tbxfd-sem"></span>${caixa(fora.has(d) ? 'nada' : 'tudo', 'd:' + d)}${d.slice(8)}<span class="tbxfd-n">${cont.get(d)}</span></label>`).join('') + '</div>';
+              });
+              h += '</div>';
+            });
+            const nada = estadoDe(todos) === 'nada';
+            pop.innerHTML = `<div class="tbxfd-tit">${FUNIL.replace('<svg', '<svg style="width:12px;height:12px;color:#1e3a5f"')}<span>Filtrar ${nomeCol.replace(/[<>&]/g, '')}</span></div>
+              <div class="tbxfd-arv">${h}</div>
+              <div class="tbxfd-rod"><button type="button" class="limpar" data-b="limpar">Limpar filtro</button><button type="button" data-b="cancelar">Cancelar</button><button type="button" class="ok" data-b="ok" ${nada ? 'disabled style="opacity:.4;cursor:not-allowed"' : ''}>OK</button></div>`;
+            pop.querySelectorAll('input[data-parte="1"]').forEach(i => { i.indeterminate = true; });
+          }
+          pop.addEventListener('click', ev => {
+            const t = ev.target;
+            const ab = t.closest('[data-abre]');
+            if (ab) { ev.preventDefault(); const k = ab.getAttribute('data-abre'); abertos.has(k) ? abertos.delete(k) : abertos.add(k); const y = pop.querySelector('.tbxfd-arv').scrollTop; desenhar(); pop.querySelector('.tbxfd-arv').scrollTop = y; return; }
+            const b = t.closest('[data-b]');
+            if (b) {
+              const q = b.getAttribute('data-b');
+              if (q === 'cancelar') return fechar();
+              if (q === 'limpar') { estado.delete(chave); fechar(); return processar(); }
+              if (q === 'ok') { if (b.disabled) return; if (fora.size) estado.set(chave, fora); else estado.delete(chave); fechar(); return processar(); }
+            }
+          });
+          pop.addEventListener('change', ev => {
+            const i = ev.target; if (!i.matches('input[data-acao]')) return;
+            const ac = i.getAttribute('data-acao'), [tipo, v] = ac === 'tudo' ? ['tudo'] : [ac.slice(0, 1), ac.slice(2)];
+            const lista = tipo === 'tudo' ? todos : tipo === 'a' ? diasDe(v) : tipo === 'm' ? diasDe(v.slice(0, 4), v.slice(5)) : [v];
+            // Marcar = marca tudo que está dentro; desmarcar = desmarca tudo que está dentro (ano → meses → dias).
+            const marcar = estadoDe(lista) !== 'tudo';
+            lista.forEach(d => marcar ? fora.delete(d) : fora.add(d));
+            const y = pop.querySelector('.tbxfd-arv').scrollTop; desenhar(); pop.querySelector('.tbxfd-arv').scrollTop = y;
+          });
+          pop.addEventListener('mousedown', ev => ev.stopPropagation());
+          pop.addEventListener('keydown', ev => { if (ev.key === 'Escape') fechar(); });
+          desenhar();
+          if (anos.size === 1) { abertos.add(anos.keys().next().value); desenhar(); }
+          doc.body.appendChild(pop);
+          const r = btn.getBoundingClientRect(), W = win.innerWidth, H = win.innerHeight, ph = pop.offsetHeight;
+          pop.style.left = Math.max(6, Math.min(r.left, W - 280)) + 'px';
+          pop.style.top = (r.bottom + 4 + ph > H && r.top - ph - 4 > 0 ? r.top - ph - 4 : Math.min(r.bottom + 4, Math.max(6, H - ph - 6))) + 'px';
+        }
+
+        const iniciar = () => {
+          if (!doc.body) return;
+          const st = doc.createElement('style'); st.textContent = CSS; doc.head.appendChild(st);
+          doc.addEventListener('mousedown', ev => { if (pop && !pop.contains(ev.target)) fechar(); }, true);
+          doc.addEventListener('keydown', ev => { if (ev.key === 'Escape') fechar(); });
+          win.addEventListener('resize', fechar);
+          const temTabela = n => n && n.nodeType === 1 && (/^(TABLE|TBODY|THEAD|TR|TD|TH)$/.test(n.tagName) || n.querySelector('table'));
+          obs = new win.MutationObserver(muts => {
+            if (muts.some(m => { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (t && t.closest('.tbxfd-pop')) return false;
+              return (t && t.closest('table')) || Array.from(m.addedNodes).some(temTabela) || Array.from(m.removedNodes).some(temTabela); })) agendar();
+          });
+          processar();
+        };
+        if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+        win.TBXFiltroDataLocal = { atualizar: processar, dataDe };
+      }
+      return { instalar, dataDe };
+    })();
+    try { TBXFiltroData.instalar(window); } catch (e) { console.warn('filtro de data:', e); }
 
     // Roda os scripts do app (marcados como adiados) depois que o armazém carregou, na ordem em que aparecem.
     window.TBXArmazem.executarAdiados = function () {
