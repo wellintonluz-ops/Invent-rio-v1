@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261211-173000">
+  <meta name="tbx-versao" content="20261211-180000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -5280,7 +5280,9 @@
 
     // CHECKLIST PORTA-PALETE: qualquer usuário registra irregularidades (posição + foto de antes + foto de depois + motivo), com login, data/hora e turno.
     // O ADM escolhe uma ou várias posições e cria uma R.N.C ou Orientação (no Treinamento) com o texto padrão e as fotos já preenchidos.
-    // Dados: tbx_ppck = [{ id, criadoEm, login, nome, turno: '1'|'2', itens: [{ id, posicao, motivo, doc: { tipo: 'rnc'|'ori', id, numero, em, por } | null }] }]
+    // Dados: tbx_ppck = [{ id, criadoEm, login, nome, turno: '1'|'2', resultado: 'irreg'|'ok'|'naofeito', motivo (só "não feito"), itens: [{ id, posicao, motivo, doc: { tipo: 'rnc'|'ori', id, numero, em, por } | null }] }]
+    //   resultado: 'irreg' = com irregularidades (itens), 'ok' = realizado com sucesso sem divergências, 'naofeito' = não feito (com motivo). Sem resultado (antigos) = irregularidades.
+    //   Todo dia, cada turno precisa de um registro. Turno sem registro (dia que já passou) ou "não feito" vira aviso no Mural do murilo.h (aviso calculado, não gravado).
     //        tbx_ppck_f_<id do checklist> = { <id do item>: { antes: dataURL, depois: dataURL } }   (fotos em chave própria: cada envio sobe só as fotos dele)
     (function () {
       const KEY = 'tbx_ppck', FKEY = id => 'tbx_ppck_f_' + id, MOD = 'Checklist porta-palete';
@@ -5359,7 +5361,38 @@
 
       const S = { aba: null, draft: null, sel: new Set(), f: { turno: '', status: 'pend', de: '', ate: '', busca: '' }, msg: '' };
       const novoItem = () => ({ id: novoId('it'), posicao: '', antes: null, depois: null, motivo: '' });
-      function draftNovo() { const s = sessao(); S.draft = { turno: turnoDoCadastro(s && s.nome), itens: [novoItem()] }; }
+      function draftNovo() { const s = sessao(); S.draft = { turno: turnoDoCadastro(s && s.nome), resultado: '', motivoNF: '', itens: [novoItem()] }; }
+      const CK_INICIO = '2026-12-12';   // a cobrança diária (feito / não feito) começa neste dia
+      const hojeYmd = () => ymd(new Date().toISOString());
+      const dataBr = y => y ? y.slice(8, 10) + '/' + y.slice(5, 7) + '/' + y.slice(0, 4) : '';
+      const resultadoDe = c => c.resultado || 'irreg';
+      // Situação de um turno num dia: 'irreg' | 'ok' (feito) · 'naofeito' · 'semreg' (dia já passou sem registro) · 'aguardando' (hoje, ainda sem registro)
+      function situacao(y, t, l) {
+        const regs = (l || lista()).filter(c => c.turno === t && ymd(c.criadoEm) === y);
+        const feitos = regs.filter(c => resultadoDe(c) !== 'naofeito');
+        if (feitos.length) return { st: feitos.some(c => resultadoDe(c) === 'irreg') ? 'irreg' : 'ok', regs };
+        if (regs.length) return { st: 'naofeito', regs };
+        return { st: y < hojeYmd() ? 'semreg' : 'aguardando', regs };
+      }
+      function diasCobrados(max = 120) {
+        const out = [], hoje = hojeYmd(); const d = new Date();
+        for (let i = 0; i < max; i++) { const y = ymd(d.toISOString()); if (y < CK_INICIO) break; out.push(y); d.setDate(d.getDate() - 1); }
+        return out.filter(y => y <= hoje);
+      }
+      // Avisos do Mural (só para o murilo.h): calculados na hora, com id fixo (o "lida" fica guardado no Mural).
+      window.tbxPpckAvisos = function () {
+        const l = lista(), out = [];
+        diasCobrados().forEach(y => TURNOS.forEach(([t, nome]) => {
+          const x = situacao(y, t, l);
+          if (x.st === 'naofeito') { const r = x.regs.slice().sort((a, b) => (a.criadoEm || '').localeCompare(b.criadoEm || ''))[0];
+            out.push({ id: `ppck_falta_${y}_${t}`, de: r.login || 'checklist', deNome: (r.nome || r.login || '') + ' · Checklist porta-palete', para: ['murilo.h'], em: r.criadoEm, link: { tipo: 'checklist' },
+              texto: `CHECKLIST PORTA-PALETE NÃO FEITO\n${nome} de ${dataBr(y)}.\nRegistrado por ${r.nome || r.login || '—'} às ${new Date(r.criadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.${r.motivo ? '\nMotivo: ' + r.motivo : ''}` }); }
+          else if (x.st === 'semreg') { const d = new Date(y + 'T00:00:00'); d.setDate(d.getDate() + 1);
+            out.push({ id: `ppck_falta_${y}_${t}`, de: 'checklist', deNome: 'Checklist porta-palete', para: ['murilo.h'], em: d.toISOString(), link: { tipo: 'checklist' },
+              texto: `CHECKLIST PORTA-PALETE SEM REGISTRO\n${nome} de ${dataBr(y)}: ninguém registrou o checklist (nem "realizado", nem "não feito").` }); }
+        }));
+        return out;
+      };
 
       // ---------- fotos: reduz (máx. 1280 px) e, ao enviar, grava a legenda na própria imagem ----------
       function carregarImg(src) { return new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = src; }); }
@@ -5402,6 +5435,7 @@
       window.S_POS_OK = i => !!(S.draft && S.draft.itens[i] && S.draft.itens[i].posicao);
       window.ppckSet = function (i, campo, v) { if (S.draft && S.draft.itens[i]) S.draft.itens[i][campo] = campo === 'posicao' ? String(v || '').toUpperCase().trim() : v; };
       window.ppckTurno = function (t) { if (S.draft) { S.draft.turno = t; render(); } };
+      window.ppckResultado = function (r) { if (S.draft) { S.draft.resultado = r; render(); } };
       window.ppckMaisItem = function () { if (!S.draft) draftNovo(); S.draft.itens.push(novoItem()); render(); setTimeout(() => { const l = document.querySelectorAll('[data-ppck-pos]'); if (l.length) l[l.length - 1].focus(); }, 30); };
       window.ppckTirarItem = function (i) {
         const it = S.draft && S.draft.itens[i]; if (!it) return;
@@ -5412,6 +5446,17 @@
       window.ppckEnviar = async function () {
         const d = S.draft, s = sessao(); if (!d || enviando) return;
         if (!d.turno) { alert('Escolha o turno do checklist (1º ou 2º turno).'); return; }
+        if (!d.resultado) { alert('Escolha o resultado do checklist: realizado sem divergências, com irregularidades ou não feito.'); return; }
+        if (d.resultado !== 'irreg') {
+          const mot = String(d.motivoNF || '').trim();
+          if (d.resultado === 'naofeito' && !mot) { alert('Escreva o motivo de o checklist não ter sido feito.'); const el = $('ppck-motivo-nf'); if (el) el.focus(); return; }
+          const agora = new Date().toISOString(), reg = { id: novoId('ck'), criadoEm: agora, login: (s && s.login) || '', nome: (s && s.nome) || '', turno: d.turno, resultado: d.resultado, itens: [] };
+          if (d.resultado === 'naofeito') reg.motivo = mot;
+          const l = lista(); l.push(reg); gravar(l);
+          if (window.tbxLog) tbxLog(MOD, d.resultado === 'ok' ? 'Checklist realizado sem divergências' : 'Checklist não feito', `${turnoNome(d.turno)} · ${dataHora(agora)}` + (mot && d.resultado === 'naofeito' ? ' · Motivo: ' + mot : ''));
+          draftNovo(); S.msg = (reg.resultado === 'ok' ? 'Checklist registrado: realizado com sucesso, sem divergências' : 'Registrado: checklist NÃO FEITO') + ` (${turnoNome(reg.turno)}, ${dataHora(agora)}).`;
+          render(); window.scrollTo(0, 0); return;
+        }
         for (let i = 0; i < d.itens.length; i++) {
           const it = d.itens[i], n = d.itens.length > 1 ? ` (posição ${i + 1})` : '';
           if (!it.posicao) { alert((it.posTxt ? `A posição "${it.posTxt}" não existe: escolha a posição na lista` : 'Informe a posição (porta-palete ou BO.AT)') + n + '.'); return; }
@@ -5425,7 +5470,7 @@
           const sub = `${turnoNome(d.turno)} · ${dataHoraTxt(agora)}${nome ? ' · ' + nome : ''}`, fotos = {};
           for (const it of d.itens) fotos[it.id] = { antes: await legendar(it.antes, 'ANTES · ' + it.posicao, sub), depois: await legendar(it.depois, 'DEPOIS · ' + it.posicao, sub) };
           localStorage.setItem(FKEY(id), JSON.stringify(fotos));       // fotos primeiro: a lista nunca aponta para fotos que não existem
-          const l = lista(); l.push({ id, criadoEm: agora, login, nome, turno: d.turno, itens: d.itens.map(it => ({ id: it.id, posicao: it.posicao, motivo: String(it.motivo).trim(), doc: null })) });
+          const l = lista(); l.push({ id, criadoEm: agora, login, nome, turno: d.turno, resultado: 'irreg', itens: d.itens.map(it => ({ id: it.id, posicao: it.posicao, motivo: String(it.motivo).trim(), doc: null })) });
           gravar(l);
           if (window.tbxLog) tbxLog(MOD, 'Enviou checklist', `${turnoNome(d.turno)} · ${d.itens.length} posição(ões): ` + d.itens.map(it => `${it.posicao} — ${String(it.motivo).trim()}`).join(' | '));
           draftNovo(); S.msg = `Checklist enviado (${dataHora(agora)}).`; S.aba = ehAdm() ? 'lista' : 'novo';
@@ -5444,6 +5489,13 @@
             <label class="w-full cursor-pointer px-3 py-2 rounded-lg bg-tbx-navy text-white text-xs font-semibold hover:opacity-90"><i class="fa-solid fa-camera mr-1"></i>Abrir câmera<input type="file" accept="image/*" capture="environment" class="hidden" onchange="ppckFoto(${i}, '${lado}', this)"></label>
             <label class="w-full cursor-pointer px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"><i class="fa-solid fa-image mr-1"></i>Escolher do dispositivo<input type="file" accept="image/*" class="hidden" onchange="ppckFoto(${i}, '${lado}', this)"></label></div>`;
       }
+      window.S_PPCK_NF = v => { if (S.draft) S.draft.motivoNF = v; };
+      const htmlCab = (d, s, turnos) => `
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <div><div class="text-xs font-semibold text-slate-500">Responsável</div><div class="font-bold text-slate-800">${esc((s && s.nome) || '—')}${s && s.login ? ` <span class="font-normal text-slate-500">(${esc(s.login)})</span>` : ''}</div></div>
+            <div><div class="text-xs font-semibold text-slate-500">Data e hora</div><div class="text-slate-700">Registradas automaticamente ao enviar</div></div>
+            <div class="sm:col-span-3"><div class="text-xs font-semibold text-slate-500 mb-1">Turno <span class="text-rose-600">*</span></div><div class="flex flex-wrap gap-2">${turnos}</div></div>
+          </div>`;
       function htmlForm() {
         if (!S.draft) draftNovo();
         const d = S.draft, s = sessao();
@@ -5464,12 +5516,19 @@
             <div><label class="block text-xs font-semibold text-slate-600 mb-1">3. Motivo da irregularidade</label>
               <textarea rows="3" oninput="ppckSet(${i}, 'motivo', this.value)" placeholder="Descreva o que estava irregular nesta posição" class="w-full border border-slate-300 rounded-lg p-2.5 text-sm">${esc(it.motivo)}</textarea></div>
           </div>`).join('');
-        return `
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-            <div><div class="text-xs font-semibold text-slate-500">Responsável</div><div class="font-bold text-slate-800">${esc((s && s.nome) || '—')}${s && s.login ? ` <span class="font-normal text-slate-500">(${esc(s.login)})</span>` : ''}</div></div>
-            <div><div class="text-xs font-semibold text-slate-500">Data e hora</div><div class="text-slate-700">Registradas automaticamente ao enviar</div></div>
-            <div class="sm:col-span-3"><div class="text-xs font-semibold text-slate-500 mb-1">Turno <span class="text-rose-600">*</span></div><div class="flex flex-wrap gap-2">${turnos}</div></div>
-          </div>
+        const R = [['ok', 'fa-circle-check', 'Realizado com sucesso', 'sem divergências', 'border-emerald-600 bg-emerald-600 text-white'],
+          ['irreg', 'fa-triangle-exclamation', 'Encontrei irregularidades', 'registrar posições com fotos', 'border-amber-500 bg-amber-500 text-white'],
+          ['naofeito', 'fa-ban', 'Não feito', 'o checklist não foi feito', 'border-rose-600 bg-rose-600 text-white']];
+        const res = `<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 text-sm"><div class="text-xs font-semibold text-slate-500 mb-2">Resultado do checklist <span class="text-rose-600">*</span></div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">${R.map(([k, ic, t, sub, on]) => `<button type="button" onclick="ppckResultado('${k}')" class="text-left rounded-xl border-2 px-4 py-3 ${d.resultado === k ? on : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}"><span class="block font-bold"><i class="fa-solid ${ic} mr-1"></i>${t}</span><span class="block text-[11px] ${d.resultado === k ? 'opacity-90' : 'text-slate-500'}">${sub}</span></button>`).join('')}</div></div>`;
+        const btnReg = (txt, cor) => `<div class="flex flex-wrap gap-2"><button type="button" id="ppck-btn-enviar" onclick="ppckEnviar()" class="px-5 py-2.5 rounded-lg text-sm font-bold ${cor} text-white"><i class="fa-solid fa-paper-plane mr-1"></i>${txt}</button></div>`;
+        const corpo = d.resultado === 'ok' ? btnReg('Registrar: realizado com sucesso, sem divergências', 'bg-emerald-600 hover:bg-emerald-700')
+          : d.resultado === 'naofeito' ? `<div class="bg-white rounded-xl border border-rose-200 shadow-sm p-4"><label class="block text-xs font-semibold text-slate-600 mb-1">Motivo de não ter feito <span class="text-rose-600">*</span></label>
+              <textarea id="ppck-motivo-nf" rows="3" oninput="S_PPCK_NF(this.value)" placeholder="Ex.: equipe reduzida, recebimento de carga..." class="w-full border border-slate-300 rounded-lg p-2.5 text-sm">${esc(d.motivoNF)}</textarea>
+              <p class="text-[11px] text-slate-500 mt-1">Fica registrado e avisa o ADM no Mural.</p></div>` + btnReg('Registrar: checklist NÃO FEITO', 'bg-rose-600 hover:bg-rose-700')
+          : d.resultado === 'irreg' ? null : '<p class="text-sm text-slate-400 px-1">Escolha o resultado acima para continuar.</p>';
+        if (corpo !== null) return htmlCab(d, s, turnos) + res + corpo;
+        return htmlCab(d, s, turnos) + res + `
           ${itens}
           <div class="flex flex-wrap gap-2">
             <button type="button" onclick="ppckMaisItem()" class="px-4 py-2.5 rounded-lg text-sm font-semibold border border-slate-300 text-slate-700 bg-white hover:bg-slate-50"><i class="fa-solid fa-plus mr-1"></i>Adicionar outra posição</button>
@@ -5794,19 +5853,37 @@
         if (typeof switchTab === 'function') switchTab('checklist-pp'); else render();
       };
 
+      function htmlDias() {
+        const l = lista(), TAG = {
+          ok: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800"><i class="fa-solid fa-circle-check mr-1"></i>Realizado, sem divergências</span>',
+          irreg: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Feito, com irregularidades</span>',
+          naofeito: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-600 text-white"><i class="fa-solid fa-ban mr-1"></i>Não feito</span>',
+          semreg: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800"><i class="fa-solid fa-circle-question mr-1"></i>Sem registro</span>',
+          aguardando: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600"><i class="fa-regular fa-clock mr-1"></i>Aguardando (hoje)</span>' };
+        const linhas = [];
+        diasCobrados().forEach(y => TURNOS.forEach(([t, nome]) => { const x = situacao(y, t, l);
+          const quem = x.regs.map(c => `${esc(c.nome || c.login || '—')} <span class="text-slate-400">${new Date(c.criadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>`).join('<br>');
+          const obs = x.regs.filter(c => resultadoDe(c) === 'naofeito' && c.motivo).map(c => esc(c.motivo)).join('<br>') || (x.st === 'irreg' ? x.regs.reduce((n, c) => n + (c.itens || []).length, 0) + ' posição(ões)' : '');
+          linhas.push(`<tr class="border-b border-slate-100 ${x.st === 'naofeito' || x.st === 'semreg' ? 'bg-rose-50/50' : ''}"><td class="p-2 whitespace-nowrap font-semibold">${dataBr(y)}</td><td class="p-2 whitespace-nowrap">${nome}</td><td class="p-2 whitespace-nowrap">${TAG[x.st]}</td><td class="p-2 text-xs">${quem || '—'}</td><td class="p-2 text-xs text-slate-600">${obs}</td></tr>`); }));
+        return `<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-200 text-xs text-slate-500">Cada turno precisa de um registro por dia (desde ${dataBr(CK_INICIO)}). <b>Não feito</b> e <b>sem registro</b> (dia que já passou) aparecem no Mural do murilo.h.</div>
+          <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200"><th class="p-2">Data</th><th class="p-2">Turno</th><th class="p-2">Situação</th><th class="p-2">Quem registrou</th><th class="p-2">Motivo / observação</th></tr></thead>
+          <tbody>${linhas.join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">A cobrança começa em ' + dataBr(CK_INICIO) + '.</td></tr>'}</tbody></table></div></div>`;
+      }
+
       // ---------- tela ----------
       function render() {
         const sec = $('sec-checklist-pp'); if (!sec) return;
         const adm = ehAdm();
         if (!S.aba) S.aba = adm ? 'lista' : 'novo';
         if (!adm) S.aba = 'novo';   // usuário só registra; a lista é do ADM
-        const pend = adm ? lista().reduce((n, c) => n + (c.itens || []).filter(it => !it.doc).length, 0) : 0;
+        const pend = adm ? lista().reduce((n, c) => n + (c.itens || []).filter(it => !it.doc).length, 0) : 0, faltas = adm ? window.tbxPpckAvisos().length : 0;
         const aba = (id, txt, ico) => `<button onclick="ppckAba('${id}')" class="px-4 py-2 rounded-lg text-sm font-semibold ${S.aba === id ? 'bg-tbx-navy text-white' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'}"><i class="fa-solid ${ico} mr-1"></i>${txt}</button>`;
         sec.innerHTML = `<div class="space-y-4 max-w-5xl">
-          <p class="text-sm text-slate-500">Registre cada posição de porta-palete com irregularidade: posição, foto de antes, foto de depois e o motivo. O login, a data e a hora entram sozinhos.</p>
-          ${adm ? `<div class="flex flex-wrap gap-2">${aba('novo', 'Novo checklist', 'fa-plus')}${aba('lista', `Checklists enviados${pend ? ` <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-amber-400 text-slate-900">${pend}</span>` : ''}`, 'fa-list-check')}</div>` : ''}
+          <p class="text-sm text-slate-500">Todo turno registra o checklist: <b>realizado com sucesso</b> (sem divergências), <b>com irregularidades</b> (posição, foto de antes, foto de depois e motivo) ou <b>não feito</b>. O login, a data e a hora entram sozinhos.</p>
+          ${adm ? `<div class="flex flex-wrap gap-2">${aba('novo', 'Novo checklist', 'fa-plus')}${aba('lista', `Checklists enviados${pend ? ` <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-amber-400 text-slate-900">${pend}</span>` : ''}`, 'fa-list-check')}${aba('dias', `Feito / não feito por dia${faltas ? ` <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-rose-500 text-white">${faltas}</span>` : ''}`, 'fa-calendar-check')}</div>` : ''}
           ${S.msg ? `<div class="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 flex items-center justify-between gap-2"><span><i class="fa-solid fa-circle-check mr-1"></i>${esc(S.msg)}</span><button onclick="ppckMsgOk()" class="text-emerald-700 hover:text-emerald-900"><i class="fa-solid fa-xmark"></i></button></div>` : ''}
-          ${S.aba === 'novo' ? htmlForm() : htmlLista(S.aba === 'lista' && adm)}
+          ${S.aba === 'novo' ? htmlForm() : S.aba === 'dias' && adm ? htmlDias() : htmlLista(S.aba === 'lista' && adm)}
         </div>`;
         if (S.aba === 'novo' && S.draft) S.draft.itens.forEach((x, i) => posMarca(i));
       }
@@ -14131,7 +14208,8 @@
         return [...mapa.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
       }
       const lidasMapa = () => { const m = {}; lerArr(K_LID).forEach(r => { if (r && r.msg && r.login) m[r.msg + '|' + r.login] = r.em; }); return m; };
-      function recebidas(login) { return lerArr(K_MSG).filter(m => m && Array.isArray(m.para) && m.para.includes(login)).sort((a, b) => String(b.em).localeCompare(String(a.em))); }
+      const virtuais = login => { if (login !== ADM_LOGIN) return []; try { return window.tbxPpckAvisos ? window.tbxPpckAvisos() : []; } catch (e) { return []; } };
+      function recebidas(login) { return lerArr(K_MSG).concat(virtuais(login)).filter(m => m && Array.isArray(m.para) && m.para.includes(login)).sort((a, b) => String(b.em).localeCompare(String(a.em))); }
       function enviadas(login) { return lerArr(K_MSG).filter(m => m && m.de === login).sort((a, b) => String(b.em).localeCompare(String(a.em))); }
       function naoLidas(login) { const l = lidasMapa(); return recebidas(login).filter(m => !l[m.id + '|' + login]); }
       function saudacao() { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
@@ -14206,6 +14284,7 @@
                     : `<button onclick="muralMarcarLida('${esc(m.id)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white"><i class="fa-solid fa-check mr-1"></i>Marcar como lida</button>`}
                 </div>
                 <p class="mt-2 text-sm text-slate-700 whitespace-pre-wrap break-words">${esc(m.texto)}</p>
+                ${m.link && m.link.tipo === 'checklist' ? `<button onclick="muralAbrirLink('${esc(m.id)}')" class="mt-3 px-4 py-2 rounded-lg text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white"><i class="fa-solid fa-calendar-check mr-1.5"></i>Abrir checklist (feito / não feito por dia)</button>` : ''}
                 ${m.link && m.link.tipo === 'lideranca' ? `<button onclick="muralAbrirLink('${esc(m.id)}')" class="mt-3 px-4 py-2 rounded-lg text-sm font-bold bg-amber-500 hover:bg-amber-600 text-white"><i class="fa-solid fa-person-chalkboard mr-1.5"></i>Abrir Apresentações — ${esc(m.link.turno)}º turno</button>` : ''}
               </div>`; }).join('')
             : `<p class="text-center text-sm text-slate-400 italic py-10">${filtroRec === 'nao' ? 'Nenhuma mensagem nova. 🙂' : 'Você ainda não recebeu mensagens.'}</p>`);
@@ -14427,9 +14506,10 @@
       };
       // botão do aviso: marca como lida e abre as Apresentações do turno
       window.muralAbrirLink = function (id) {
-        const m = lerArr(K_MSG).find(x => x && x.id === id); if (!m || !m.link) return;
+        const s0 = eu(), m = lerArr(K_MSG).concat(virtuais(s0 && s0.login)).find(x => x && x.id === id); if (!m || !m.link) return;
         const s = eu(); if (s) { const lid = lerArr(K_LID), ch = id + '|' + s.login; if (!lid.some(r => r && r.id === ch)) { lid.push({ id: ch, msg: id, login: s.login, em: new Date().toISOString() }); gravarArr(K_LID, lid); } }
         if (m.link.tipo === 'lideranca' && window.tbxIrLideranca) tbxIrLideranca(m.link.turno);
+        if (m.link.tipo === 'checklist') { if (window.muralFechar) muralFechar(); if (window.switchTab) switchTab('checklist-pp'); if (window.ppckAba) ppckAba('dias'); }
       };
       // Logo após o login: abre o Mural na hora (antes de qualquer outra tela aparecer)
       window.muralInicio = function () {
