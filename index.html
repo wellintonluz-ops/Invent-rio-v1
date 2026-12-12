@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261212-110000">
+  <meta name="tbx-versao" content="20261212-120000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -14,6 +14,7 @@
     // do mesmo endereço (ex.: o Treinamento avulso) podem usar as mesmas chaves; este app só deixa de gravar lá.
     // Como o IndexedDB é lido de forma assíncrona, os scripts do app (type="text/tbx-adiado") só rodam depois que os dados foram carregados.
     // A nuvem (Firebase) continua igual: o bloco NUVEM lê e grava por este mesmo "localStorage".
+    window.TBX_DEV = (function () { try { return sessionStorage.getItem('tbxdev_ativo') === '1'; } catch (e) { return false; } })();   // modo desenvolvedor (só esta aba)
     window.TBXArmazem = (function () {
       const FICA_NO_LOCALSTORAGE = new Set(['tbx_menu_recolhido']);   // lida antes de tudo carregar (preferência de tela)
       const ROTA = k => typeof k === 'string' && /^(tbx_|INV_|nav_)/.test(k) && !FICA_NO_LOCALSTORAGE.has(k);
@@ -21,13 +22,13 @@
       const cache = new Map(), sujos = new Map();
       let db = null, falhou = false, agendado = false, gravando = Promise.resolve(), erroAvisado = false, migrado = false;
       const MIGRADO = '__tbx_migrado_em';   // marca no IndexedDB: a cópia do localStorage já foi feita
-      const canal = (typeof BroadcastChannel === 'function') ? new BroadcastChannel('tbx_armazem') : null;   // outras abas do app no mesmo computador
+      const canal = (typeof BroadcastChannel === 'function') ? new BroadcastChannel(window.TBX_DEV ? 'tbx_armazem_dev' : 'tbx_armazem') : null;   // outras abas do app no mesmo computador
       const nativoGet = k => { try { return nativo ? nativo.getItem(k) : null; } catch (e) { return null; } };
       const nativoKeys = () => { try { return nativo ? Object.keys(nativo) : []; } catch (e) { return []; } };
 
-      function abrir() {
+      function abrir(nome) {
         return new Promise((ok, falha) => {
-          const r = indexedDB.open('tbx_armazem', 1);
+          const r = indexedDB.open(nome || (window.TBX_DEV ? 'tbx_armazem_dev' : 'tbx_armazem'), 1);
           r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('kv')) r.result.createObjectStore('kv'); };
           r.onsuccess = () => ok(r.result); r.onerror = () => falha(r.error); r.onblocked = () => falha(new Error('IndexedDB bloqueado'));
         });
@@ -121,7 +122,11 @@
       }
       // Coloca o armazém dentro do HTML de um iframe do app (antes de qualquer script dele).
       function preparar(html) {
-        const tag = '<script>try{parent.TBXArmazem.instalar(window)}catch(e){}try{parent.TBXFiltroData.instalar(window)}catch(e){}<\/script>';
+        let tag = '<script>try{parent.TBXArmazem.instalar(window)}catch(e){}try{parent.TBXFiltroData.instalar(window)}catch(e){}<\/script>';
+        if (window.TBX_DEV) {
+          html = html.split("dark: '#0c1427'").join("dark: '#7c2d12'").split("navy: '#0f2a4a'").join("navy: '#9a3412'");
+          tag += '<style>' + String(window.TBX_DEV_CSS || '').replace(/<\//g, '<\\/') + '</style>';
+        }
         const i = html.search(/<head[^>]*>/i);
         if (i < 0) return tag + html;
         const fim = html.indexOf('>', i) + 1;
@@ -138,7 +143,7 @@
             t.oncomplete = ok; t.onerror = () => falha(t.error);
           });
           // Migração (só na primeira vez): copia o que este app tinha no localStorage.
-          if (!migrado) {
+          if (!migrado && !window.TBX_DEV) {
             nativoKeys().filter(ROTA).forEach(k => { if (!cache.has(k)) { const v = nativoGet(k); if (v != null) { cache.set(k, v); sujos.set(k, v); } } });
             sujos.set(MIGRADO, new Date().toISOString());
             await gravarIDB();
@@ -154,7 +159,18 @@
       window.addEventListener('pagehide', () => { gravarIDB(); });
       document.addEventListener('visibilitychange', () => { if (document.hidden) gravarIDB(); });
 
-      return { pronto, instalar, preparar, salvarAgora: () => gravarIDB(), usandoIndexedDB: () => !falhou && !!db, rota: ROTA, observar: f => observadores.push(f) };
+      // Modo desenvolvedor: copia TODO o banco do online (este) por cima do banco de teste. O online só é lido.
+      async function copiarParaDev() {
+        if (window.TBX_DEV || falhou || !db) throw new Error('banco do online indisponível');
+        await gravarIDB();
+        const tudo = [];
+        await new Promise((ok, falha) => { const tx = db.transaction('kv', 'readonly'), r = tx.objectStore('kv').openCursor(); r.onsuccess = () => { const c = r.result; if (c) { tudo.push([c.key, c.value]); c.continue(); } }; tx.oncomplete = ok; tx.onerror = () => falha(tx.error); });
+        const dev = await abrir('tbx_armazem_dev');
+        await new Promise((ok, falha) => { const tx = dev.transaction('kv', 'readwrite'), s = tx.objectStore('kv'); s.clear(); tudo.forEach(([k, v]) => s.put(v, k)); if (!tudo.some(([k]) => k === MIGRADO)) s.put(new Date().toISOString(), MIGRADO); tx.oncomplete = ok; tx.onerror = tx.onabort = () => falha(tx.error); });
+        dev.close();
+        return tudo.length;
+      }
+      return { pronto, instalar, preparar, copiarParaDev, salvarAgora: () => gravarIDB(), usandoIndexedDB: () => !falhou && !!db, rota: ROTA, observar: f => observadores.push(f) };
     })();
 
     // FILTRO DE DATA (igual ao do Excel): em toda tabela com uma coluna de datas aparece um funil no cabeçalho dessa coluna.
@@ -391,6 +407,90 @@
     /* ARMAZEM-FIM */
   </script>
   <script>
+    /* MODO-DEV-INICIO */
+    // MODO DESENVOLVEDOR: ambiente de teste neste computador. Usa outro banco local ("tbx_armazem_dev") e NÃO conversa com a nuvem:
+    // nada do que se faz aqui vai para o online. O botão "Atualizar dados do online" volta ao online, sincroniza com a nuvem,
+    // copia tudo (o online fica intacto) por cima do banco de teste e volta para cá. Fica ligado só nesta aba (sessionStorage).
+    (function () {
+      if (!window.TBX_DEV) return;
+      const O = { 50: '#fff7ed', 100: '#ffedd5', 200: '#fed7aa', 300: '#fdba74', 400: '#fb923c', 500: '#f97316', 600: '#ea580c', 700: '#c2410c', 800: '#9a3412', 900: '#7c2d12', 950: '#431407' };
+      const reg = [];
+      ['blue', 'indigo', 'sky'].forEach(h => Object.keys(O).forEach(n => {
+        const c = O[n], k = h + '-' + n;
+        reg.push(`.bg-${k},.hover\\:bg-${k}:hover{background-color:${c}!important}`, `.text-${k},.hover\\:text-${k}:hover{color:${c}!important}`,
+          `.border-${k},.hover\\:border-${k}:hover,.focus\\:border-${k}:focus{border-color:${c}!important}`, `.ring-${k},.focus\\:ring-${k}:focus{--tw-ring-color:${c}!important}`);
+      }));
+      reg.push('.sb-head{background:#7c2d12!important}', 'body.menu-auto>aside{background-color:#9a3412!important}',
+        '[style*="#0f2a4a"],[style*="#1e3a5f"],[style*="#0c1427"]{background-color:#9a3412!important}',
+        '.tbxfd-btn.ativo,.tbxfd-rod .ok{background:#9a3412!important;border-color:#9a3412!important}',
+        '#tbx-dev-faixa{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:2147482000;display:flex;align-items:center;gap:8px;background:#7c2d12;color:#fff;border-radius:9999px;padding:6px 8px 6px 14px;font:700 12px/1.2 Inter,system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.35);white-space:nowrap}',
+        '#tbx-dev-faixa small{font-weight:500;opacity:.8}',
+        '#tbx-dev-faixa button{border:0;border-radius:9999px;padding:5px 10px;font:700 11px Inter,system-ui,sans-serif;cursor:pointer;background:#fff;color:#7c2d12}',
+        '#tbx-dev-faixa button.sec{background:rgba(255,255,255,.18);color:#fff}',
+        '@media print{#tbx-dev-faixa{display:none!important}}');
+      window.TBX_DEV_CSS = reg.join('\n');
+      document.documentElement.classList.add('tbx-dev');
+      const st = document.createElement('style'); st.id = 'tbx-dev-css'; st.textContent = window.TBX_DEV_CSS; document.head.appendChild(st);
+      try { document.title = '[DEV] ' + document.title; } catch (e) {}
+      const faixa = () => {
+        if (document.getElementById('tbx-dev-faixa')) return;
+        let em = ''; try { const d = new Date(localStorage.getItem('tbxdev_atualizado_em')); if (!isNaN(d)) em = d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) {}
+        const f = document.createElement('div'); f.id = 'tbx-dev-faixa';
+        f.innerHTML = `<span><i class="fa-solid fa-flask mr-1"></i> MODO DESENVOLVEDOR <small>· nada vai para o online${em ? ' · dados de ' + em : ''}</small></span>
+          <button onclick="tbxDevAtualizar()" title="Apaga os testes e copia de novo os dados do online">Atualizar dados do online</button>
+          <button class="sec" onclick="tbxDevSair()">Sair</button>`;
+        document.body.appendChild(f);
+      };
+      if (document.body) faixa(); else document.addEventListener('DOMContentLoaded', faixa);
+    })();
+
+    // Mensagem por cima de tudo enquanto copia (funciona antes do app carregar)
+    window.tbxDevAvisoTela = function (txt) {
+      let d = document.getElementById('tbx-dev-copiando');
+      if (!d) { d = document.createElement('div'); d.id = 'tbx-dev-copiando'; d.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(124,45,18,.92);color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font:700 16px/1.5 Inter,system-ui,sans-serif'; document.body.appendChild(d); }
+      d.innerHTML = '<div><i class="fa-solid fa-flask" style="font-size:28px;margin-bottom:10px;display:block"></i>' + txt + '</div>';
+    };
+    window.tbxDevPode = function () { try { return !!(window.usrPodeDev && usrPodeDev()); } catch (e) { return false; } };
+    // ONLINE: sincroniza com a nuvem, copia o banco do online para o de teste e entra no modo desenvolvedor.
+    window.tbxDevPuxar = async function () {
+      try { sessionStorage.removeItem('tbxdev_puxar'); } catch (e) {}
+      if (window.TBX_DEV) return;
+      if (!tbxDevPode()) { alert('Seu usuário não tem acesso ao modo desenvolvedor. Peça ao ADM para liberar.'); return; }
+      tbxDevAvisoTela('Copiando os dados do online para o modo desenvolvedor...<br><small style="font-weight:500">O online não é alterado.</small>');
+      try {
+        if (window.NUVEM && NUVEM.adapter) await NUVEM.varrer(true);
+        const n = await TBXArmazem.copiarParaDev();
+        localStorage.setItem('tbxdev_atualizado_em', new Date().toISOString());
+        try { if (window.tbxLog) { tbxLog('Acesso', 'Atualizou o modo desenvolvedor', n + ' item(ns) copiados do online'); await tbxLogGravarJa(); } } catch (e) {}
+        sessionStorage.setItem('tbxdev_ativo', '1'); location.reload();
+      } catch (e) {
+        console.error('modo dev:', e);
+        const d = document.getElementById('tbx-dev-copiando'); if (d) d.remove();
+        alert('Não consegui copiar os dados para o modo desenvolvedor: ' + (e && e.message || e));
+      }
+    };
+    window.tbxDevEntrar = function () {
+      if (window.TBX_DEV || !tbxDevPode()) return;
+      if (typeof invTrava === 'function' && invTrava()) { if (typeof invAviso === 'function') invAviso(); return; }
+      let ja = null; try { ja = localStorage.getItem('tbxdev_atualizado_em'); } catch (e) {}
+      if (!ja) return tbxDevPuxar();   // primeira vez neste computador: copia os dados
+      try { if (window.tbxLog) { tbxLog('Acesso', 'Entrou no modo desenvolvedor', ''); tbxLogGravarJa(); } } catch (e) {}
+      sessionStorage.setItem('tbxdev_ativo', '1'); setTimeout(() => location.reload(), 300);
+    };
+    // DEV: volta ao online, que sincroniza e traz os dados para cá (os testes são apagados)
+    window.tbxDevAtualizar = function () {
+      if (!window.TBX_DEV) return;
+      if (!confirm('Atualizar o modo desenvolvedor?\n\nTodos os testes feitos aqui serão APAGADOS e o modo desenvolvedor ficará igual ao online de agora.\nO online não é alterado.')) return;
+      sessionStorage.removeItem('tbxdev_ativo'); sessionStorage.setItem('tbxdev_puxar', '1');
+      tbxDevAvisoTela('Buscando os dados do online...'); location.reload();
+    };
+    window.tbxDevSair = function () {
+      if (!window.TBX_DEV) return;
+      sessionStorage.removeItem('tbxdev_ativo'); sessionStorage.removeItem('tbxdev_puxar'); location.reload();
+    };
+    /* MODO-DEV-FIM */
+  </script>
+  <script>
     // Recarga automática (dados novos de outra pessoa): a tela azul "Conectando à nuvem" não aparece nem por um instante.
     try { if (sessionStorage.getItem('tbx_nuvem_auto') === '1') document.documentElement.classList.add('tbx-auto'); } catch (e) {}
   </script>
@@ -409,8 +509,8 @@
         extend: {
           colors: {
             tbx: {
-              navy: '#0f2a4a',
-              navydark: '#0a1c33',
+              navy: window.TBX_DEV ? '#9a3412' : '#0f2a4a',          // modo desenvolvedor: laranja escuro
+              navydark: window.TBX_DEV ? '#7c2d12' : '#0a1c33',
               red: '#c62828',
               redlight: '#ef5350',
               bg: '#f4f6f9',
@@ -2997,6 +3097,7 @@
             await fb.signOut(auth); return tela('A conta ' + (user.email || '') + ' não é permitida. Use uma conta ' + DOMINIO + '.', { login: true, erro: true });
           }
           if (iniciado) return; iniciado = true;
+          if (window.TBX_DEV) { esconderTela(); restaurarTela(); rodape('Modo desenvolvedor: sem nuvem (nada vai para o online)', 'text-orange-300'); return; }
           if (!auto || !$('nuvem-overlay').classList.contains('hidden')) tela('Sincronizando os dados com a nuvem...');
           const adapter = criarAdapterFirebase(fb, db);
           N.ui = {
@@ -3007,6 +3108,7 @@
           try { await N.iniciar(adapter, email); }
           catch (e) { console.warn('nuvem:', e); iniciado = false; return tela(ehCota(e) ? 'A nuvem atingiu o limite diário de uso (cota do Firestore). Ela volta sozinha à meia-noite do horário do Pacífico (por volta de 5h da manhã). Enquanto isso dá para continuar sem nuvem.' : 'Não consegui sincronizar com a nuvem. Confira as regras do Firestore e a internet.', { erro: true, offline: true }); }
           esconderTela(); restaurarTela();
+          if (sessionStorage.getItem('tbxdev_puxar') === '1' && window.tbxDevPuxar) setTimeout(() => tbxDevPuxar(), 800);
           $('nuvem-usuario').innerText = email; $('nuvem-bloco').classList.remove('hidden'); rodape('Nuvem: sincronizado', 'text-emerald-400');
           adapter.ouvir(m => { if (String(m.key).startsWith('trava~')) { N.travas[m.key.slice(6)] = m.lk || null; try { if (window.tbxSessaoAoMudar) tbxSessaoAoMudar(m.key.slice(6), m.lk || null); } catch (e) {} try { if (typeof depRenderLista === 'function' && document.getElementById('deposito-menu') && !document.getElementById('deposito-menu').classList.contains('hidden')) depRenderLista(); } catch (e) {} return; } N.aplicarRemoto(m).catch(err => console.warn('nuvem:', err)); });
           setInterval(() => N.varrer(), 2500);
@@ -3041,6 +3143,11 @@
         const s = sessao();
         if (!s) return location.hash === '#nuvem-teste';
         return ehAdm(s.login) || !!(ler()[s.login] && ler()[s.login].indicadores === true);
+      };
+      window.usrPodeDev = function () {
+        const s = sessao();
+        if (!s) return false;
+        return ehAdm(s.login) || !!(ler()[s.login] && ler()[s.login].dev === true);
       };
       window.usrPodeTreino = function () {
         const s = sessao();
@@ -3150,7 +3257,7 @@
           $('hdr-usr-ini').innerText = String(s.nome || s.login).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
         }
         if (!s) return;
-        const sig = JSON.stringify([ehAdm(s.login), (ler()[s.login] || {}).telas || {}, (ler()[s.login] || {}).treino === true, (ler()[s.login] || {}).indicadores === true]);
+        const sig = JSON.stringify([ehAdm(s.login), (ler()[s.login] || {}).telas || {}, (ler()[s.login] || {}).treino === true, (ler()[s.login] || {}).indicadores === true, (ler()[s.login] || {}).dev === true]);
         if (!forcar && sig === assinatura) return;
         assinatura = sig;
         TELAS.map(t => t[0]).concat(['usuarios']).forEach(id => { const nav = $('nav-' + id); if (nav) nav.classList.toggle('hidden', !usrPode(id)); });
@@ -3214,7 +3321,7 @@
         const fmt = d => { if (!d) return '-'; const t = new Date(d); return isNaN(t) ? '-' : t.toLocaleString('pt-BR'); };
         $('usr-tbody').innerHTML = lista.length ? lista.map(x => {
           const r = reg[x.login] || {}, tem = !!r.senha, adm = ehAdm(x.login), L = esc(x.login);
-          const n = adm ? 0 : TELAS.filter(t => r.telas && r.telas[t[0]]).length + (r.treino === true ? 1 : 0) + (r.indicadores === true ? 1 : 0);
+          const n = adm ? 0 : TELAS.filter(t => r.telas && r.telas[t[0]]).length + (r.treino === true ? 1 : 0) + (r.indicadores === true ? 1 : 0) + (r.dev === true ? 1 : 0);
           const resumo = adm ? 'ADM' : (n ? n + ' liberada' + (n > 1 ? 's' : '') : 'só Inventário');
           return `<tr><td class="px-3 py-2 font-medium text-slate-800">${esc(x.nome)}${adm ? ' <span class="text-[10px] font-bold text-white bg-tbx-navy rounded px-1.5 py-0.5">ADM</span>' : ''}</td>
             <td class="px-3 py-2 font-mono text-slate-800">${L}</td>
@@ -3247,6 +3354,7 @@
             <div class="flex items-center justify-between"><span class="text-sm text-slate-700">Inventário</span>${chip(true, 'Sempre', '', true)}</div>
             <div class="flex items-center justify-between"><span class="text-sm ${adm ? 'text-slate-400' : 'text-slate-700'}">Treinamento <span class="text-xs text-slate-400">(app inteiro)</span></span>${chip(adm || r.treino === true, (adm || r.treino === true) ? 'Liberado' : 'Bloqueado', `usrTreino('${L}')`, adm)}</div>
             <div class="flex items-center justify-between"><span class="text-sm ${adm ? 'text-slate-400' : 'text-slate-700'}">Indicadores <span class="text-xs text-slate-400">(app inteiro)</span></span>${chip(adm || r.indicadores === true, (adm || r.indicadores === true) ? 'Liberado' : 'Bloqueado', `usrInd('${L}')`, adm)}</div>
+            <div class="flex items-center justify-between"><span class="text-sm ${adm ? 'text-slate-400' : 'text-slate-700'}">Modo desenvolvedor <span class="text-xs text-slate-400">(ambiente de teste)</span></span>${chip(adm || r.dev === true, (adm || r.dev === true) ? 'Liberado' : 'Bloqueado', `usrDev('${L}')`, adm)}</div>
             ${TELAS.map(t => `<div class="flex items-center justify-between"><span class="text-sm ${adm ? 'text-slate-400' : 'text-slate-700'}">${t[1]}</span>${chip(adm || !!(r.telas && r.telas[t[0]]), (adm || (r.telas && r.telas[t[0]])) ? 'Liberada' : 'Bloqueada', `usrTela('${L}','${t[0]}')`, adm)}</div>`).join('')}
           </div>
           <div class="px-5 py-3 border-t border-slate-200 text-right"><button onclick="usrFecharPerm()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-tbx-navy text-white hover:opacity-90">Fechar</button></div>
@@ -3266,6 +3374,11 @@
         const s = sessao(); if (!s || !ehAdm(s.login)) return;
         const o = ler(), r = o[login] || {};
         o[login] = Object.assign({}, r, { indicadores: r.indicadores !== true }); gravar(o); aposMudar();   // false (e não apagar a chave) para a nuvem não ressuscitar o acesso
+      };
+      window.usrDev = function (login) {
+        const s = sessao(); if (!s || !ehAdm(s.login)) return;
+        const o = ler(), r = o[login] || {};
+        o[login] = Object.assign({}, r, { dev: r.dev !== true }); gravar(o); aposMudar();   // false (e não apagar a chave) para a nuvem não ressuscitar o acesso
       };
       window.usrTreino = function (login) {
         const s = sessao(); if (!s || !ehAdm(s.login)) return;
@@ -3457,6 +3570,9 @@
       const pode = () => !!(window.usrPodeTreino && usrPodeTreino());
       const podeInd = () => !!(window.usrPodeInd && usrPodeInd());
       const item = (acao, txt) => `<button onclick="${acao}" class="w-full flex items-center px-3 py-2.5 text-sm font-semibold text-slate-800 rounded-lg hover:bg-slate-100"><i class="fa-solid fa-right-left w-5 mr-2 text-slate-500"></i>${txt}</button>`;
+      const itemDev = (acao, txt, ic) => `<button onclick="${acao}" class="w-full flex items-center px-3 py-2.5 text-sm font-semibold rounded-lg hover:bg-orange-50" style="color:#9a3412"><i class="fa-solid ${ic} w-5 mr-2"></i>${txt}</button>`;
+      const itensDev = () => window.TBX_DEV ? [itemDev('tbxDevAtualizar()', 'Atualizar dados do online', 'fa-rotate'), itemDev('tbxDevSair()', 'Sair do modo desenvolvedor', 'fa-right-from-bracket')]
+        : (window.tbxDevPode && tbxDevPode() ? [itemDev('tbxDevEntrar()', 'Modo desenvolvedor', 'fa-flask')] : []);
       function fecharMenu() { ['logo-menu', 'ind-logo-menu'].forEach(id => { const m = $(id); if (m) m.classList.add('hidden'); }); }
       const aberto = id => { const o = $(id); return !!(o && !o.classList.contains('hidden')); };
       function esconder(id) { const o = $(id); if (o) o.classList.add('hidden'); }
@@ -4183,6 +4299,7 @@
         if (e) e.stopPropagation();
         const m = $('logo-menu'); if (!m) return;
         const it = []; if (pode()) it.push(item('tbxIrTreinamento()', 'Trocar para Treinamento')); if (podeInd()) it.push(item('tbxIrIndicadores()', 'Trocar para Indicadores'));
+        it.push(...itensDev());
         if (!it.length) return;
         m.innerHTML = it.join(''); m.classList.toggle('hidden');
       };
@@ -4190,6 +4307,7 @@
         if (e) e.stopPropagation();
         const m = $('ind-logo-menu'); if (!m) return;
         const it = [item('tbxIrInventario()', 'Trocar para Inventário')]; if (pode()) it.push(item('tbxIrTreinamento()', 'Trocar para Treinamento'));
+        it.push(...itensDev());
         m.innerHTML = it.join(''); m.classList.toggle('hidden');
       };
       const travadoInv = () => { if (!(typeof invTrava === 'function' && invTrava())) return false; fecharMenu(); if (typeof invAviso === 'function') invAviso(); return true; };
@@ -6607,7 +6725,7 @@
 
     // Pega a trava do depósito. Devolve true se pode iniciar a contagem.
     async function depLockAdquirir(codigo) {
-      if (location.hash === '#nuvem-teste') return true;
+      if (location.hash === '#nuvem-teste' || window.TBX_DEV) return true;
       const N = window.NUVEM;
       if (!N || !N.adapter) { alert('Sem conexão com a nuvem: não é possível iniciar uma contagem agora.\n\nSem a nuvem não dá para garantir que ninguém mais está contando este depósito. Conecte-se e tente de novo.'); return false; }
       try {
