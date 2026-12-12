@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261212-060000">
+  <meta name="tbx-versao" content="20261212-060500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2423,7 +2423,7 @@
       const EXCLUIR = new Set(['tbx_inv_andamento', 'tbx_chp_resp', 'tbx_chp_sessao', 'tbx_menu_recolhido', 'tbx_lt_desligado', 'tbx_lid_feitas_fechado', 'tbx_nuvem_estado', 'tbx_invchp_tela']);
       // Chaves fora do padrão tbx_ que também precisam ir para a nuvem: dados do módulo Treinamento (treinamentos, colaboradores, RNCs, avaliações, fluxogramas).
       const EXTRAS = new Set(['INV_CHAPA_DB_V3_CLEAN']);
-      const sincronizavel = k => typeof k === 'string' && (k.startsWith('tbx_') || EXTRAS.has(k)) && !EXCLUIR.has(k);
+      const sincronizavel = k => typeof k === 'string' && (k.startsWith('tbx_') || EXTRAS.has(k)) && !EXCLUIR.has(k) && !k.startsWith('tbx_inv_andamento_');
       const ehObj = x => x && typeof x === 'object' && !Array.isArray(x);
 
       function hash(s) {            // identificador curto do texto (para saber se mudou desde o último envio)
@@ -6562,7 +6562,20 @@
     // INVENTÁRIO EM ANDAMENTO: depois que a contagem começa, o depósito só sai da tela quando o inventário for finalizado.
     // Tudo é salvo sozinho (a cada segundo); se a página fechar ou recarregar, ao abrir de novo o app volta para o mesmo ponto.
     // Fica livre sair apenas se nada foi contado ainda. (O bloqueio vale neste computador; os dados do app ficam em cada navegador.)
-    const INV_AND_KEY = 'tbx_inv_andamento';
+    // Inventário em andamento fica NESTE computador, separado por login (dois logins abertos no mesmo computador não pegam o inventário um do outro).
+    const INV_AND_BASE = 'tbx_inv_andamento';
+    const invAndLogin = () => { try { const u = JSON.parse(sessionStorage.getItem('tbx_usuario_sessao')); return (u && u.login) || ''; } catch (e) { return ''; } };
+    const invAndChave = () => { const l = invAndLogin(); return l ? INV_AND_BASE + '_' + l : ''; };
+    // Antes era uma chave só (sem login): só volta se o inventário for desta pessoa (mesmo nome), e passa para a chave do login.
+    function invAndMigrar() {
+      const k = invAndChave(); if (!k || localStorage.getItem(k)) return;
+      let raw = null; try { raw = JSON.parse(localStorage.getItem(INV_AND_BASE)); } catch (e) {}
+      if (!raw) return;
+      let u = null; try { u = JSON.parse(sessionStorage.getItem('tbx_usuario_sessao')); } catch (e) {}
+      const n = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const quem = (raw.selectedDeposito && raw.selectedDeposito.colaborador) || (raw.invPreparo && raw.invPreparo.colaborador) || '';
+      if (u && quem && n(quem) === n(u.nome)) { localStorage.setItem(k, JSON.stringify(raw)); localStorage.removeItem(INV_AND_BASE); }
+    }
     function ehAdminLogado() { return !!(window.usrEhAdm && usrEhAdm()); }
     let invRestaurado = false, invRestaurando = false, invUltimoSalvo = '';
     function invTrava() { try { return !!inventarioAtual || !!invPreparo || ppSessoes.some(s => !s.fim && ppEhMinha(s)); } catch (e) { return !!inventarioAtual || !!invPreparo; } }
@@ -6639,7 +6652,7 @@
         } else if (invPreparo && selectedDeposito) {
           texto = JSON.stringify({ selectedDeposito, invPreparo, sistemaData, sisArquivoNome, tela: 'deposito-inventario' });
         }
-        if (texto !== invUltimoSalvo) { invUltimoSalvo = texto; if (texto) localStorage.setItem(INV_AND_KEY, texto); else localStorage.removeItem(INV_AND_KEY); }
+        const ch = invAndChave(); if (ch && texto !== invUltimoSalvo) { invUltimoSalvo = texto; if (texto) localStorage.setItem(ch, texto); else localStorage.removeItem(ch); }
         invAplicarTrava();
       } catch (e) {}
     }
@@ -6740,7 +6753,7 @@
     function invRestaurar() {
       invRestaurando = true;
       let raw = null;
-      try { raw = JSON.parse(localStorage.getItem(INV_AND_KEY)); } catch (e) {}
+      try { invAndMigrar(); const ch = invAndChave(); raw = ch ? JSON.parse(localStorage.getItem(ch)) : null; } catch (e) {}
       try {
         if (raw && raw.invPreparo && raw.selectedDeposito && !raw.inventarioAtual) {
           switchTab('depositos');
@@ -7059,7 +7072,7 @@
       try { contagemSkuSelecionado = null; } catch (e) {}
       try { hideAllResultadoViews(); } catch (e) {}
       invSalvarAndamento();
-      try { localStorage.removeItem(INV_AND_KEY); invUltimoSalvo = ''; } catch (e) {}
+      try { const ch = invAndChave(); if (ch) localStorage.removeItem(ch); invUltimoSalvo = ''; } catch (e) {}
       try { invAplicarTrava(); } catch (e) {}
       invLiberarTravaJa(cod);
       backDepositoMenu();
@@ -10764,7 +10777,7 @@
     // outra pessoa, é registrado na tela dela). Fica um registro por dia na nuvem: tbx_log_AAAA-MM-DD.
     (function () {
       const PREF = 'tbx_log_';
-      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_almoxinv_|tbx_isoporinv_|tbx_isopor_cad$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
+      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento(_.*)?$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_almoxinv_|tbx_isoporinv_|tbx_isopor_cad$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
       const NOMES = { tbx_inventarios: 'Inventário', tbx_inventarios_removidos: 'Inventário (excluídos)', tbx_colaboradores: 'Colaboradores', tbx_depositos: 'Depósitos', tbx_setores: 'Setores',
         tbx_transportadoras: 'Transportadoras', tbx_produtos_historico: 'Cadastro de Produtos', tbx_segregados: 'Segregados', tbx_avarias: 'Avarias', tbx_admat: 'ADM.AT', tbx_movimentos: 'Controle de Inventário',
         tbx_movements: 'Movimentações', tbx_ajustes_saldo: 'Ajuste de saldo', tbx_inventory: 'Estoque', tbx_pp_contagens: 'Porta-palete', tbx_pp_sistema: 'Porta-palete (dados do sistema)', tbx_mural: 'Mural',
@@ -13438,7 +13451,7 @@
       }
       if (ppRestaurarMinha()) invSalvarAndamento();
     }
-    window.ppAposLogin = () => { try { if (ppRestaurarMinha()) invSalvarAndamento(); else ppConferirDonoAntigo(); if (!document.getElementById('deposito-pp').classList.contains('hidden') && !ppSessaoId) ppRenderSetup(); } catch (e) {} };
+    window.ppAposLogin = () => { try { if (!inventarioAtual && !invPreparo && !ppSessaoId) { invAndMigrar(); const ch = invAndChave(); if (ch && localStorage.getItem(ch)) { invUltimoSalvo = ''; invRestaurar(); return; } } if (ppRestaurarMinha()) invSalvarAndamento(); else ppConferirDonoAntigo(); if (!document.getElementById('deposito-pp').classList.contains('hidden') && !ppSessaoId) ppRenderSetup(); } catch (e) {} };
     // A planilha do sistema pode ser mantida para contar outras ruas; cada rua só pode ser contada uma vez com a mesma planilha
     // (para contar de novo uma rua já contada é preciso subir uma planilha nova).
     const ppSis = () => { const r = ppSistemaTodos[selectedDeposito.nome]; return r && !r.usada ? r : null; };
