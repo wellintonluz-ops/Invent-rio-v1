@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261212-080500">
+  <meta name="tbx-versao" content="20261212-110000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2928,7 +2928,7 @@
           if (avisado) return;
           try {
             const t = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
-            const m = t.match(/<meta name="tbx-versao" content="([^"]+)"/);
+            const m = t.match(/<meta name="tbx-versao" content="20261212-110000"]+)"/);
             if (m && m[1] !== minha) { avisado = true; recarregarQuandoPossivel('Há uma versão nova do site.'); }
           } catch (e) {}
         }
@@ -7749,6 +7749,7 @@
         ...(inventarioAtual.ajustesSistemaAdm && inventarioAtual.ajustesSistemaAdm.length ? { ajustesSistemaAdm: inventarioAtual.ajustesSistemaAdm } : {}),
         ...(inventarioAtual.sistemaArquivo ? { sistemaArquivo: inventarioAtual.sistemaArquivo } : {}),
         ...(inventarioAtual.turnoSlot ? { turnoSlot: inventarioAtual.turnoSlot } : {}),
+        ...(inventarioAtual.relatos && inventarioAtual.relatos.length ? { relatos: inventarioAtual.relatos } : {}),
         ...(pend.length ? { status: 'pendente-cadastro', statusOriginal: statusFinal, pendenteCadastro: pend } : { status: statusFinal }),
         dataFinal: retro ? invNoDia(agoraIso, retro) : agoraIso
       });
@@ -7862,7 +7863,26 @@
       mostrarRecontagemLista();
     }
 
+    // Antes de enviar o inventário com divergência: um relato (quadro) para cada produto divergente. Cancelar = volta ao inventário.
     function finalizarComDivergencia() {
+      if (!inventarioAtual) return;
+      if (inventarioAtual.relatos || inventarioAtual.dataLancamento) return finalizarComDivergenciaReal();
+      const linhas = construirLinhasComparativas(inventarioAtual.tentativas, inventarioAtual.dadosSistema).filter(l => l.status === 'divergente');
+      if (!linhas.length) return finalizarComDivergenciaReal();
+      const dep = inventarioAtual.deposito || {};
+      const itens = linhas.map(l => { const f = l.fisico == null ? 0 : l.fisico, si = l.sistema == null ? 0 : l.sistema, d = f - si;
+        return { chave: l.sku, sku: l.sku, qtd: Math.abs(d), tipo: d > 0 ? 'fisico' : 'sistema', modo: 'colocacao', titulo: `Relatar divergência: ${l.sku}`,
+          sub: `Inventário de <b>${escHtml(dep.nome || '')}</b> · físico <b>${f}</b> × sistema <b>${si}</b> (${d > 0 ? 'sobra física' : 'sobra sistema'} de ${Math.abs(d)}). Confira o que veio preenchido e marque "Confirmo".` }; });
+      relatoSequencia(itens, { depAtual: { nome: dep.nome, codigo: dep.codigo }, cancelarTxt: 'Voltar ao inventário', salvarTxt: 'Salvar e seguir' }, out => {
+        if (!out) return;
+        const eu = relQuem();
+        inventarioAtual.relatos = out.map(r => Object.assign(r, { por: eu.nome || eu.login || '', login: eu.login || '' }));
+        try { invSalvarAndamento(); } catch (e) {}
+        finalizarComDivergenciaReal();
+        avisoBackoffice();
+      });
+    }
+    function finalizarComDivergenciaReal() {
       const nomeDeposito = inventarioAtual.deposito.nome;
       const linhas = construirLinhasComparativas(inventarioAtual.tentativas, inventarioAtual.dadosSistema);
 
@@ -8394,7 +8414,7 @@
             acoes = `${btnRnc}${btnEntrada}<button onclick="abrirDesconsiderar('${tbodyId}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Desconsiderar</button>`;
           }
           return `<tr class="hover:bg-blue-50/50">
-            <td class="py-2 px-3 font-mono font-semibold text-slate-800 cursor-pointer hover:underline" onclick="cnHistorico('${escHtml(dep)}', '${skuAttr}')">${chk}${escHtml(l.sku)}</td>
+            <td class="py-2 px-3 font-mono font-semibold text-slate-800 cursor-pointer" onclick="cnHistorico('${escHtml(dep)}', '${skuAttr}')"><span class="hover:underline">${chk}${escHtml(l.sku)}</span>${(inv.relatos || []).filter(r => (r.chave || r.sku) === l.sku || r.sku === l.sku).map(r => `<div class="font-sans font-normal" onclick="event.stopPropagation()"><span class="text-[10px] font-bold uppercase text-indigo-700">Relato do inventário${r.posicao ? ' · ' + escHtml(r.posicao) : ''}</span>${relatoResumoHtml(r)}</div>`).join('')}</td>
             <td class="py-2 px-3 whitespace-nowrap"><button onclick="cnIrParaInventario('${inv.id}')" title="Abrir o inventário feito em ${escHtml(dep)}" class="text-xs font-semibold text-tbx-navy hover:underline"><i class="fa-solid fa-warehouse mr-1"></i>${escHtml(dep)}${inv.posicao ? ` · <span class="font-mono">${escHtml(inv.posicao)}</span>` : ''}</button></td>
             <td class="py-2 px-3 text-center font-bold">${l.fisico == null ? 'X' : l.fisico}</td>
             <td class="py-2 px-3 text-center font-bold">${l.sistema == null ? 'X' : l.sistema}</td>
@@ -8415,6 +8435,157 @@
     }
 
 
+
+    // ── QUADRO DE RELATO DE DIVERGÊNCIA (o mesmo em: tela Relatar divergência, fim dos inventários de depósito e cada divergência do porta-palete) ──
+    // 1º "Você está retirando ou colocando produtos no INV.AT?" (retirada | colocacao | naomexi) · 2º físico ou sistema · 3º origem → destino:
+    //   retirada: origem = INV.AT (fixo) → destino;  colocacao: origem → destino = INV.AT (fixo);  naomexi: origem e destino escolhidos (diferentes, nenhum é o INV.AT).
+    //   No inventário um dos lados é sempre o depósito inventariado. O que a plataforma já sabe vem preenchido e a pessoa marca "Confirmo".
+    // Resultado: { modo, tipo, origem: {nome, codigo, posicao?}, destino: {...}, sku, qtd, texto }
+    const RW_INVAT = { nome: 'INV.AT (validação)', codigo: 'INV.AT' };
+    const RW_MODOS = [['retirada', 'Estou retirando do INV.AT', 'fa-arrow-right-from-bracket'], ['colocacao', 'Estou colocando no INV.AT', 'fa-arrow-right-to-bracket'], ['naomexi', 'Não mexi no INV.AT', 'fa-ban']];
+    const rwModoTxt = m => (RW_MODOS.find(x => x[0] === m) || [m, ''])[1];
+    let RW = null;   // estado do quadro aberto
+    function rwDeps() { return relDeps().filter(d => d.codigo !== 'INV.AT'); }
+    // Abre o quadro. o = { titulo, sub, depAtual: {nome,codigo} (inventário), sku, qtd, tipo, modo (sugestões), posicao, skuFixo, textoObrigatorio, passo: 'Divergência 2 de 5' }
+    function relatoQuadro(o, pronto) {
+      const inv = !!o.depAtual;
+      RW = { o, pronto, modo: o.modo || '', tipo: o.tipo || '', sku: o.sku || '', qtd: o.qtd != null ? o.qtd : '', texto: '', outro: '', sentido: '', origem: '', destino: '', posOrigem: '', posDestino: '',
+        conf: { modo: !inv || !o.modo, tipo: !inv || !o.tipo, item: !inv || !o.sku } };
+      RW.alvo = o.alvo || '';
+      if (!RW.alvo) { let m = document.getElementById('rw-modal');
+        if (!m) { m = document.createElement('div'); m.id = 'rw-modal'; m.className = 'fixed inset-0 z-[95] bg-slate-900/60 flex items-center justify-center p-3'; document.body.appendChild(m); }
+        m.classList.remove('hidden'); }
+      rwRender();
+    }
+    const rwCaixa = () => document.getElementById(RW && RW.alvo ? RW.alvo : 'rw-modal');
+    function rwFechar() { const alvo = RW && RW.alvo; RW = null; if (!alvo) { const m = document.getElementById('rw-modal'); if (m) { m.classList.add('hidden'); m.innerHTML = ''; } } }
+    function rwLados() {
+      const o = RW.o, inv = !!o.depAtual, deps = rwDeps(), dep = c => deps.find(d => d.codigo === c) || (o.depAtual && o.depAtual.codigo === c ? o.depAtual : null);
+      if (RW.modo === 'retirada') return { origem: RW_INVAT, destino: inv ? o.depAtual : dep(RW.destino), fixo: inv ? 'ambos' : 'origem' };
+      if (RW.modo === 'colocacao') return { origem: inv ? o.depAtual : dep(RW.origem), destino: RW_INVAT, fixo: inv ? 'ambos' : 'destino' };
+      if (RW.modo === 'naomexi') {
+        if (inv) { const outro = dep(RW.outro); return RW.sentido === 'saiu' ? { origem: o.depAtual, destino: outro, fixo: 'nenhum' } : RW.sentido === 'chegou' ? { origem: outro, destino: o.depAtual, fixo: 'nenhum' } : { origem: null, destino: null, fixo: 'nenhum' }; }
+        return { origem: dep(RW.origem), destino: dep(RW.destino), fixo: 'nenhum' };
+      }
+      return { origem: null, destino: null, fixo: 'nenhum' };
+    }
+    function rwRender() {
+      const m = rwCaixa(); if (!m || !RW) return;
+      const o = RW.o, inv = !!o.depAtual, L = rwLados(), deps = rwDeps();
+      const conf = (k, txt) => inv && (k === 'modo' ? o.modo : k === 'tipo' ? o.tipo : o.sku) ? `<label class="mt-2 inline-flex items-center gap-2 text-xs font-bold ${RW.conf[k] ? 'text-emerald-700' : 'text-rose-600'}"><input type="checkbox" ${RW.conf[k] ? 'checked' : ''} onchange="rwSet('conf.${k}', this.checked)" class="w-4 h-4"> ${txt}</label>` : '';
+      const opt = (sel, excl) => `<option value="">Escolha o depósito…</option>` + deps.filter(d => !excl.includes(d.codigo)).map(d => `<option value="${escHtml(d.codigo)}" ${sel === d.codigo ? 'selected' : ''}>${escHtml(d.nome)} (${escHtml(d.codigo)})</option>`).join('');
+      const fixo = d => `<div class="mt-1 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-sm font-semibold text-slate-700"><i class="fa-solid fa-lock text-slate-400 mr-1"></i>${escHtml(d ? (d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '')) : '—')}</div>`;
+      const posBox = (lado, d) => d && d.pp ? `<label class="block mt-2 text-xs font-bold text-slate-600">Posição no porta-palete *<input list="rw-pos-lista" value="${escHtml(RW[lado === 'origem' ? 'posOrigem' : 'posDestino'])}" oninput="this.value = this.value.toUpperCase(); rwSet('${lado === 'origem' ? 'posOrigem' : 'posDestino'}', this.value, true)" placeholder="Ex.: PP01.05.06.A" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></label>` : '';
+      let lados = '';
+      if (RW.modo === 'retirada' || RW.modo === 'colocacao') {
+        const ladoLivre = L.fixo === 'origem' ? 'destino' : L.fixo === 'destino' ? 'origem' : '';
+        lados = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu</p>${ladoLivre === 'origem' ? `<select onchange="rwSet('origem', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.origem, [])}</select>${posBox('origem', L.origem)}` : fixo(L.origem)}</div>
+          <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi</p>${ladoLivre === 'destino' ? `<select onchange="rwSet('destino', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.destino, [])}</select>${posBox('destino', L.destino)}` : fixo(L.destino)}</div></div>`;
+      } else if (RW.modo === 'naomexi') {
+        lados = inv ? `<p class="text-xs font-bold text-slate-600">O produto…</p>
+          <div class="flex flex-wrap gap-2 mt-1">${[['saiu', `saiu de ${o.depAtual.nome}`], ['chegou', `chegou em ${o.depAtual.nome}`]].map(([k, t]) => `<button type="button" onclick="rwSet('sentido', '${k}')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold ${RW.sentido === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'}">${escHtml(t)}</button>`).join('')}</div>
+          ${RW.sentido ? `<label class="block mt-3 text-xs font-bold text-slate-600">${RW.sentido === 'saiu' ? 'Para qual depósito foi' : 'De qual depósito veio'} *<select onchange="rwSet('outro', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.outro, [o.depAtual.codigo])}</select></label>${posBox('outro', deps.find(d => d.codigo === RW.outro))}` : ''}`
+          : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu *</p><select onchange="rwSet('origem', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.origem, RW.destino ? [RW.destino] : [])}</select>${posBox('origem', L.origem)}</div>
+            <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi *</p><select onchange="rwSet('destino', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.destino, RW.origem ? [RW.origem] : [])}</select>${posBox('destino', L.destino)}</div></div>`;
+      }
+      const passo = n => `<span class="inline-flex w-6 h-6 rounded-full bg-tbx-navy text-white text-xs font-black items-center justify-center mr-2">${n}</span>`;
+      m.innerHTML = `<div class="${RW.alvo ? 'bg-white rounded-xl border border-blue-100 shadow-sm w-full flex flex-col' : 'bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[94vh] flex flex-col'}">
+        <div class="p-5 border-b border-slate-200"><div class="flex items-start gap-2"><p class="flex-1 text-base font-bold text-slate-800"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i>${escHtml(o.titulo || 'Relatar divergência')}</p>${o.passo ? `<span class="px-2 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold whitespace-nowrap">${escHtml(o.passo)}</span>` : ''}</div>
+          ${o.sub ? `<p class="text-xs text-slate-500 mt-1">${o.sub}</p>` : ''}</div>
+        <datalist id="rw-pos-lista">${[...relPosLista()].slice(0, 6000).map(p => `<option value="${p}">`).join('')}</datalist>
+        <div class="p-5 space-y-5 overflow-y-auto">
+          <div><p class="text-sm font-bold text-slate-800">${passo(1)}Você está retirando ou colocando produtos no INV.AT?</p>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">${RW_MODOS.map(([k, t, ic]) => `<button type="button" onclick="rwSet('modo', '${k}')" class="text-left rounded-xl border-2 px-3 py-2.5 text-sm font-bold ${RW.modo === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}"><i class="fa-solid ${ic} mr-1"></i>${t}</button>`).join('')}</div>
+            ${conf('modo', 'Confirmo que é isso mesmo')}</div>
+          ${RW.modo ? `<div><p class="text-sm font-bold text-slate-800">${passo(2)}${RW.modo === 'retirada' ? 'A retirada é no saldo físico ou do sistema?' : RW.modo === 'colocacao' ? 'A colocação é no saldo físico ou do sistema?' : 'É no físico ou no sistema?'}</p>
+            <div class="flex flex-wrap gap-2 mt-2">${[['fisico', 'Físico'], ['sistema', 'Sistema']].map(([k, t]) => `<button type="button" onclick="rwSet('tipo', '${k}')" class="px-4 py-2 rounded-lg border-2 text-sm font-bold ${RW.tipo === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'}">${t}</button>`).join('')}</div>
+            ${conf('tipo', 'Confirmo que é isso mesmo')}</div>
+          <div><p class="text-sm font-bold text-slate-800 mb-2">${passo(3)}De onde saiu e para onde foi</p>${lados}</div>
+          <div><p class="text-sm font-bold text-slate-800 mb-2">${passo(4)}Produto e quantidade</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="text-xs font-bold text-slate-600">Produto (SKU) *${o.skuFixo ? fixo({ nome: RW.sku }) : `<input list="rel-skus-rw" value="${escHtml(RW.sku)}" oninput="this.value = this.value.toUpperCase(); rwSet('sku', this.value, true)" placeholder="Ex.: VAB0005-C" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"><datalist id="rel-skus-rw">${relSkus().map(x => `<option value="${escHtml(x)}">`).join('')}</datalist>`}</label>
+              <label class="text-xs font-bold text-slate-600">Quantidade *<input type="number" min="0" step="any" inputmode="decimal" value="${escHtml(String(RW.qtd))}" oninput="rwSet('qtd', this.value, true)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></label></div>
+            ${conf('item', 'Confirmo o produto e a quantidade')}</div>
+          <label class="block text-xs font-bold text-slate-600">${passo(5)}Conte o que aconteceu ${o.textoObrigatorio ? '*' : '<span class="font-normal text-slate-400">(opcional)</span>'}
+            <textarea rows="3" oninput="rwSet('texto', this.value, true)" placeholder="O que você encontrou, onde estava e como percebeu…" class="mt-2 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">${escHtml(RW.texto)}</textarea></label>
+         ` : ''}
+          <p id="rw-erro" class="text-sm font-bold text-rose-600"></p>
+        </div>
+        <div class="p-4 border-t border-slate-200 flex flex-wrap justify-end gap-2">
+          <button onclick="rwCancelar()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">${o.cancelarTxt || 'Cancelar'}</button>
+          <button onclick="rwSalvar()" class="px-5 py-2 rounded-lg text-sm font-bold bg-tbx-red hover:bg-rose-700 text-white"><i class="fa-solid fa-check mr-1"></i>${o.salvarTxt || 'Salvar relato'}</button></div></div>`;
+    }
+    function rwSet(k, v, semRender) {
+      if (!RW) return;
+      if (k.startsWith('conf.')) { RW.conf[k.slice(5)] = !!v; return rwRender(); }
+      RW[k] = v;
+      if (k === 'modo') { RW.origem = ''; RW.destino = ''; RW.outro = ''; RW.sentido = ''; RW.posOrigem = ''; RW.posDestino = ''; if (RW.o.depAtual && RW.o.modo) RW.conf.modo = v === RW.o.modo ? RW.conf.modo : true; }
+      if (k === 'tipo' && RW.o.depAtual && RW.o.tipo && v !== RW.o.tipo) RW.conf.tipo = true;
+      if (k === 'outro') RW.posOrigem = RW.posDestino = '';
+      if (!semRender) rwRender();
+    }
+    function rwCancelar() { const cb = RW && RW.pronto; rwFechar(); if (cb) cb(null); }
+    function rwSalvar() {
+      if (!RW) return; const o = RW.o, err = t => { const e = document.getElementById('rw-erro'); if (e) e.innerText = t; };
+      if (!RW.modo) return err('Responda: você está retirando ou colocando produtos no INV.AT?');
+      if (!RW.conf.modo) return err('Marque "Confirmo" na pergunta do INV.AT (ou escolha outra opção).');
+      if (!RW.tipo) return err('Escolha se é no físico ou no sistema.');
+      if (!RW.conf.tipo) return err('Marque "Confirmo" no físico/sistema (ou escolha o outro).');
+      const L = rwLados();
+      if (!L.origem) return err('Escolha de onde o produto saiu.');
+      if (!L.destino) return err('Escolha para onde o produto foi.');
+      if (L.origem.codigo === L.destino.codigo) return err('De onde saiu e para onde foi não podem ser o mesmo depósito.');
+      const pos = (d, p) => { if (!d.pp) return { ok: true, val: { nome: d.nome, codigo: d.codigo } }; const v = String(p || '').trim().toUpperCase(); return relPosLista().has(v) ? { ok: true, val: { nome: d.nome, codigo: d.codigo, posicao: v } } : { ok: false }; };
+      const po = pos(L.origem, RW.modo === 'naomexi' && o.depAtual ? (RW.sentido === 'chegou' ? RW.posOrigem || RW.posDestino : '') : RW.posOrigem);
+      const pd = pos(L.destino, RW.modo === 'naomexi' && o.depAtual ? (RW.sentido === 'saiu' ? RW.posDestino || RW.posOrigem : '') : RW.posDestino);
+      if (o.depAtual && o.posicao) { if (L.origem.codigo === o.depAtual.codigo) po.val.posicao = o.posicao; if (L.destino.codigo === o.depAtual.codigo) pd.val.posicao = o.posicao; po.ok = true; pd.ok = true; }
+      if (!po.ok || !pd.ok) return err('Escolha a posição do porta-palete na lista (ex.: PP01.05.06.A).');
+      const sku = String(RW.sku || '').trim().toUpperCase(), qtd = Number(String(RW.qtd).replace(',', '.'));
+      if (!sku) return err('Informe o produto (SKU).');
+      if (!(qtd > 0)) return err('Informe a quantidade (maior que zero).');
+      if (!RW.conf.item) return err('Marque "Confirmo o produto e a quantidade".');
+      const texto = String(RW.texto || '').trim();
+      if (o.textoObrigatorio && texto.length < 10) return err('Conte o que aconteceu (pelo menos 10 letras).');
+      const res = { modo: RW.modo, tipo: RW.tipo, origem: po.val, destino: pd.val, sku, qtd, texto };
+      const cb = RW.pronto; rwFechar();
+      if (cb) cb(res);
+    }
+    // Vários relatos em sequência (um por divergência). Cancelar no meio = volta sem enviar nada.
+    function relatoSequencia(itens, base, fim) {
+      const out = []; let i = 0;
+      const prox = () => {
+        if (i >= itens.length) return fim(out);
+        const it = itens[i];
+        relatoQuadro(Object.assign({}, base, it, { passo: itens.length > 1 ? `Divergência ${i + 1} de ${itens.length}` : '', skuFixo: true }), r => {
+          if (!r) return fim(null);
+          out.push(Object.assign({ chave: it.chave || it.sku, em: new Date().toISOString() }, r)); i++; prox();
+        });
+      };
+      prox();
+    }
+    // Aviso depois de enviar para a validação (relato ou inventário).
+    function avisoBackoffice(depois) {
+      let m = document.getElementById('aviso-bo');
+      if (!m) { m = document.createElement('div'); m.id = 'aviso-bo'; m.className = 'fixed inset-0 z-[96] bg-slate-900/60 flex items-center justify-center p-4'; document.body.appendChild(m); }
+      m.innerHTML = `<div class="bg-white rounded-xl shadow-2xl w-full max-w-lg">
+        <div class="p-5 border-b border-amber-200 bg-amber-50 rounded-t-xl"><p class="text-base font-black text-amber-900"><i class="fa-solid fa-triangle-exclamation mr-2"></i>Atenção</p></div>
+        <div class="p-5 space-y-3 text-sm text-slate-700">
+          <p>Este registro na <b>plataforma</b> serve <b>apenas para controle</b>. Ele <b>não faz nenhuma transferência</b> e <b>não altera nada no sistema (backoffice)</b>.</p>
+          <p>A plataforma <b>não se comunica com o sistema (backoffice)</b>. Qualquer transferência precisa ser feita <b>no ato</b>: a física no depósito e a do sistema <b>diretamente no backoffice</b>, por quem fez a movimentação.</p></div>
+        <div class="p-4 border-t border-slate-200 flex justify-end"><button id="aviso-bo-ok" class="px-6 py-2.5 rounded-lg text-sm font-bold bg-tbx-navy hover:bg-blue-900 text-white">OK, entendi</button></div></div>`;
+      m.classList.remove('hidden');
+      document.getElementById('aviso-bo-ok').onclick = () => { m.classList.add('hidden'); m.innerHTML = ''; if (depois) depois(); };
+    }
+    // Texto de um relato (Validação, históricos)
+    const rwTipoTxt = t => t === 'sistema' ? 'Sistema' : t === 'fisico' ? 'Físico' : '';
+    function relatoResumoHtml(r) {
+      if (!r) return '';
+      return `<div class="mt-1 text-[11px] leading-snug text-indigo-900 bg-indigo-50 border border-indigo-100 rounded px-2 py-1">
+        <b>${escHtml(rwModoTxt(r.modo))}</b> · ${escHtml(rwTipoTxt(r.tipo))} · ${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))} · ${escHtml(String(r.qtd))} un.${r.por ? ` · por ${escHtml(r.por)}` : ''}${r.texto ? `<br><span class="text-slate-600">${escHtml(r.texto)}</span>` : ''}</div>`;
+    }
+
     // ── RELATAR DIVERGÊNCIA (todos os usuários): erro encontrado num depósito, fora do inventário ──
     // Vai direto para a Validação de divergências (Controle de Inventário), com quem relatou, depósito origem/destino, SKU, quantidade e explicação.
     // tbx_div_relatos = [{ id, em, login, nome, origem: { nome, codigo }, destino: { nome, codigo }, sku, qtd, texto, status: 'pendente'|'validada'|'recusada',
@@ -8429,7 +8600,7 @@
     const relSkus = () => { const st = new Set(); (produtosHistorico || []).forEach(p => { if (p && p.sku) st.add(String(p.sku).trim().toUpperCase()); }); return [...st].sort(); };
     // Linha do tempo do relato (hist): cada passo com quem e quando. Os relatos antigos (sem hist) têm a linha do tempo montada pelos campos.
     function relEvento(r, acao, obs) { const eu = relQuem(); (r.hist = r.hist || []).push({ em: new Date().toISOString(), login: eu.login, nome: eu.nome, acao, obs: obs || '' }); }
-    const relInvatTxt = x => x && x.acao ? `${x.acao === 'retirada' ? 'Retirada do INV.AT' : 'Colocação no INV.AT'} · saldo ${x.saldo === 'sistema' ? 'do sistema' : 'físico'}` : '';
+    const relInvatTxt = (x, r) => x && x.acao ? `${x.acao === 'retirada' ? 'Retirada do INV.AT' : 'Colocação no INV.AT'} · saldo ${x.saldo === 'sistema' ? 'do sistema' : 'físico'}` : (r && r.modo === 'naomexi' ? `Não mexeu no INV.AT · ${r.tipo === 'sistema' ? 'sistema' : 'físico'}` : '');
     let relAviso = '';
     // posição do porta-palete: digita e escolhe na lista (a mesma do Checklist porta-palete)
     const relPosLista = () => (window.ppckPosicoes ? ppckPosicoes() : new Set());
@@ -8524,7 +8695,7 @@
       const rows = lista.map(r => `<tr class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer align-top" onclick="relHistAbrir('${r.id}')">
           <td class="px-3 py-2 text-xs whitespace-nowrap">${escHtml(relDH(r.em))}</td><td class="px-3 py-2 text-xs">${escHtml(r.nome || r.login || '')}</td>
           <td class="px-3 py-2 font-mono text-xs font-bold">${escHtml(r.sku)}</td><td class="px-3 py-2 text-center text-xs font-bold">${escHtml(String(r.qtd))}</td>
-          <td class="px-3 py-2 text-xs">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}${r.invat ? `<br><span class="text-[11px] text-indigo-700">${escHtml(relInvatTxt(r.invat))}</span>` : ''}</td>
+          <td class="px-3 py-2 text-xs">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}${r.invat || r.modo ? `<br><span class="text-[11px] text-indigo-700">${escHtml(relInvatTxt(r.invat, r))}</span>` : ''}</td>
           <td class="px-3 py-2 whitespace-nowrap">${sit(r)}${r.decisao ? `<div class="text-[10px] text-slate-400 mt-0.5">${escHtml(r.decisao.por || '')} · ${escHtml(relDH(r.decisao.em))}</div>` : ''}</td>
           <td class="px-3 py-2 whitespace-nowrap">${docTag(r)}</td>
           <td class="px-3 py-2 text-right text-slate-400"><i class="fa-solid fa-chevron-${relHAberto[r.id] ? 'up' : 'down'} text-xs"></i></td></tr>${relHAberto[r.id] ? linhaTempo(r) : ''}`).join('');
@@ -8557,7 +8728,7 @@
       const lista = relHistFiltrar(relLer());
       const nomeEv = a => (REL_EV[a] || [a])[0];
       const linhas = lista.map(r => { const tl = relLinhaTempo(r), d = relDoc(r); return { 'Relatada em': relDH(r.em), 'Quem relatou': r.nome || r.login || '', 'Login': r.login || '', 'Produto (SKU)': r.sku, 'Quantidade': r.qtd,
-        'Origem': relDep(r.origem), 'Destino': relDep(r.destino), 'INV.AT': relInvatTxt(r.invat), 'O que aconteceu': r.texto,
+        'Origem': relDep(r.origem), 'Destino': relDep(r.destino), 'INV.AT': relInvatTxt(r.invat, r), 'O que aconteceu': r.texto,
         'Situação': r.status === 'validada' ? 'Validada' : r.status === 'recusada' ? 'Recusada' : 'Em validação', 'Decidido por': r.decisao ? r.decisao.por || '' : '', 'Decidido em': r.decisao ? relDH(r.decisao.em) : '',
         'Observação / motivo': r.decisao ? r.decisao.obs || '' : '', 'Documento': d.txt, 'Histórico': tl.map(e => `${e.em ? relDH(e.em) : '?'} — ${nomeEv(e.acao)}${e.obs ? ' (' + e.obs + ')' : ''}${e.nome ? ' · ' + e.nome : ''}`).join(' | ') }; });
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), 'Divergências relatadas');
@@ -8581,40 +8752,8 @@
               <p id="rel-${lado}-pos-ok" class="text-[11px] mt-1"></p>
             </div></div>`;
       sec.innerHTML = `<div class="max-w-3xl space-y-5">
-        <div class="bg-white rounded-xl border border-blue-100 shadow-sm p-5">
-          <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>Relatar divergência</h3>
-          <p class="text-xs text-slate-500 mt-1">Encontrou um erro num depósito, fora do inventário? Conte aqui o que aconteceu: vai direto para a validação.</p>
-          ${relAviso}
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-            ${ladoHtml('origem', 'De onde o produto saiu', 'Não se aplica / não sei')}
-            ${ladoHtml('destino', 'Para onde o produto foi', 'Não se aplica / não sei')}
-            <label class="text-xs font-bold text-slate-600">Produto (SKU) *
-              <input id="rel-sku" list="rel-skus" autocomplete="off" oninput="this.value = this.value.toUpperCase()" placeholder="Ex.: VAB0005-C" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono">
-              <datalist id="rel-skus">${relSkus().map(x => `<option value="${escHtml(x)}">`).join('')}</datalist></label>
-            <label class="text-xs font-bold text-slate-600">Quantidade *
-              <input id="rel-qtd" type="number" min="0" step="any" inputmode="decimal" placeholder="0" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></label>
-            <div class="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <p class="text-xs font-bold text-slate-600">Você está retirando ou colocando produtos no INV.AT?</p>
-              <div class="flex flex-wrap gap-x-5 gap-y-2 mt-2 text-sm text-slate-700">
-                <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat" value="" checked onchange="relInvatMudou()"> Não mexe no INV.AT</label>
-                <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat" value="retirada" onchange="relInvatMudou()"> Estou retirando do INV.AT</label>
-                <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat" value="colocacao" onchange="relInvatMudou()"> Estou colocando no INV.AT</label>
-              </div>
-              <div id="rel-invat-saldo" class="hidden mt-3 pt-3 border-t border-slate-200">
-                <p id="rel-invat-saldo-tit" class="text-xs font-bold text-slate-600">A retirada é no saldo:</p>
-                <div class="flex flex-wrap gap-x-5 gap-y-2 mt-2 text-sm text-slate-700">
-                  <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat-saldo" value="fisico"> Físico</label>
-                  <label class="inline-flex items-center gap-2"><input type="radio" name="rel-invat-saldo" value="sistema"> Sistema</label>
-                </div>
-              </div>
-            </div>
-            <label class="text-xs font-bold text-slate-600 md:col-span-2">Conte o que aconteceu *
-              <textarea id="rel-texto" rows="4" placeholder="O que você encontrou, onde estava e como percebeu…" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea></label>
-          </div>
-          <div class="flex justify-end mt-4">
-            <button onclick="relEnviar()" class="bg-tbx-red hover:bg-rose-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm"><i class="fa-solid fa-paper-plane mr-2"></i>Enviar para validação</button>
-          </div>
-        </div>
+        ${relAviso}
+        <div id="rel-quadro"></div>
         <div class="bg-white rounded-xl border border-blue-100 shadow-sm overflow-hidden">
           <div class="px-5 py-3 border-b border-blue-50 text-sm font-bold text-slate-700">Meus relatos</div>
           ${meus.length ? `<div class="divide-y divide-slate-100">${meus.map(r => `<div data-relato="${r.id}" class="px-5 py-3 text-sm">
@@ -8625,7 +8764,21 @@
             </div>`).join('')}</div>` : '<p class="px-5 py-6 text-sm text-slate-400 text-center">Você ainda não relatou nenhuma divergência.</p>'}
         </div></div>${(h => h ? `<div class="max-w-6xl mt-5">${h}</div>` : '')(relHistHtml())}`;
       relAviso = '';
-      relPosMarca('origem'); relPosMarca('destino');
+      if (RW && RW.alvo === 'rel-quadro') rwRender();
+      else relatoQuadro({ alvo: 'rel-quadro', titulo: 'Relatar divergência', sub: 'Encontrou um erro num depósito, fora do inventário? Registre aqui: vai para a validação.', textoObrigatorio: true, salvarTxt: 'Enviar para validação', cancelarTxt: 'Limpar' }, r => { if (r) relSalvarQuadro(r); else relRender(); });
+    }
+    // Relato da tela "Relatar divergência" (o quadro já conferiu tudo)
+    function relSalvarQuadro(q) {
+      if (!relSkus().includes(q.sku) && !confirm(`O SKU "${q.sku}" não está no cadastro de produtos. Enviar assim mesmo?`)) { relatoQuadro({ alvo: 'rel-quadro', titulo: 'Relatar divergência', textoObrigatorio: true, salvarTxt: 'Enviar para validação', cancelarTxt: 'Limpar' }, r => { if (r) relSalvarQuadro(r); else relRender(); }); return; }
+      const eu = relQuem(), l = relLer();
+      const invat = q.modo === 'naomexi' ? null : { acao: q.modo, saldo: q.tipo };
+      const r = { id: 'rel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em: new Date().toISOString(), login: eu.login, nome: eu.nome, fonte: 'relato', modo: q.modo, tipo: q.tipo,
+        origem: q.origem, destino: q.destino, sku: q.sku, qtd: q.qtd, invat, texto: q.texto, status: 'pendente' };
+      relEvento(r, 'enviada');
+      l.push(r); relGravar(l);
+      try { tbxLog('Divergência relatada', 'Relatou divergência', `${q.sku} · ${q.qtd} un. · ${rwModoTxt(q.modo)} · ${rwTipoTxt(q.tipo)} · ${relDep(q.origem)} → ${relDep(q.destino)}`); } catch (e) {}
+      try { if (typeof cnRenderValidacao === 'function') cnRenderValidacao(); } catch (e) {}
+      avisoBackoffice(() => { relAviso = '<div class="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-sm text-emerald-900"><i class="fa-solid fa-check mr-1"></i>Divergência enviada para a validação.</div>'; relRender(); });
     }
     function relEnviar() {
       const v = id => ((document.getElementById(id) || {}).value || '').trim();
@@ -8675,7 +8828,7 @@
           <td class="py-2 px-3 font-mono font-semibold text-slate-800">${escHtml(r.sku)}</td>
           <td class="py-2 px-3 text-center font-bold">${escHtml(String(r.qtd))}</td>
           <td class="py-2 px-3 text-xs whitespace-nowrap"><span class="font-semibold text-slate-700">${escHtml(relDep(r.origem))}</span><br><i class="fa-solid fa-arrow-down text-slate-400 mx-1"></i><span class="font-semibold text-slate-700">${escHtml(relDep(r.destino))}</span></td>
-          <td class="py-2 px-3 text-xs text-slate-700 max-w-[340px]">${r.invat ? `<span class="inline-block mb-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">${escHtml(relInvatTxt(r.invat))}</span><br>` : ''}${escHtml(r.texto)}${r.decisao && r.decisao.obs ? `<div class="mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Obs.'}: ${escHtml(r.decisao.obs)}</div>` : ''}</td>
+          <td class="py-2 px-3 text-xs text-slate-700 max-w-[340px]">${r.invat || r.modo ? `<span class="inline-block mb-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">${escHtml(relInvatTxt(r.invat, r))}</span><br>` : ''}${escHtml(r.texto)}${r.decisao && r.decisao.obs ? `<div class="mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Obs.'}: ${escHtml(r.decisao.obs)}</div>` : ''}</td>
           <td class="py-2 px-3 text-xs whitespace-nowrap">${escHtml(r.nome || r.login || '')}<br><span class="text-slate-400">${escHtml(relDH(r.em))}</span></td>
           <td class="py-2 px-3 text-center">${sit}${r.decisao ? `<div class="text-[11px] text-slate-400 mt-1">${escHtml(r.decisao.por || '')} · ${escHtml(relDH(r.decisao.em))}</div>` : ''}</td>
           <td class="py-2 px-3 text-center whitespace-nowrap">${acoes}</td></tr>`;
@@ -13719,12 +13872,13 @@
     function ppIr(k) { const s = ppSessao(); if (!s) return; s.atual = k; ppSalvar(); ppRenderContar(); }
     function ppAnterior() { const s = ppSessao(); if (!s) return; ppIr(Math.max(0, s.atual - 1)); }
 
-    function ppRegistrar(st, sku, qtd) {
+    function ppRegistrar(st, sku, qtd, relato) {
       const s = ppSessao(); if (!s) return;
       const cur = s.sis[s.atual]; if (!cur) return;
       const ant = s.itens[cur[0]];
       const hist = ant ? (ant.hist || []).concat({ st: ant.st, sku: ant.sku, qtd: ant.qtd, hora: ant.hora }) : [];
       s.itens[cur[0]] = { st, sku, qtd, hora: new Date().toISOString(), hist };
+      if (relato) s.itens[cur[0]].relato = relato;   // registrar a posição de novo (ex.: recontou e deu certo) apaga o relato anterior
       s.atual = Math.min(s.sis.length, s.atual + 1);
       ppSalvar();
       ppRenderContar();
@@ -13759,7 +13913,19 @@
     }
     function ppDivManter() {
       const p = ppPend; document.getElementById('modal-pp-div').classList.add('hidden'); ppPend = null;
-      if (p) ppRegistrar(p.st, p.sku, p.qtd);
+      if (!p) return;
+      const s = ppSessao(), cur = s && s.sis[s.atual]; if (!cur) return;
+      const skuSis = String(cur[1] || '').toUpperCase(), qSis = Number(cur[2]) || 0;
+      let sku, qtd, tipo, desc;
+      if (p.st === 'div') { const d = p.qtd - qSis; sku = skuSis; qtd = Math.abs(d); tipo = d > 0 ? 'fisico' : 'sistema'; desc = `quantidade diferente do sistema (${d > 0 ? 'sobra física' : 'sobra sistema'} de ${Math.abs(d)})`; }
+      else if (p.st === 'vazia') { sku = skuSis; qtd = qSis; tipo = 'sistema'; desc = 'posição vazia, mas o sistema indica produto (sobra sistema)'; }
+      else { sku = p.sku; qtd = p.qtd; tipo = 'fisico'; desc = 'produto diferente do sistema nesta posição (sobra física do produto encontrado)'; }
+      relatoQuadro({ titulo: `Relatar divergência: posição ${cur[0]}`, sub: `Rua PP${s.rua} · ${escHtml(desc)}. Confira o que veio preenchido e marque "Confirmo". O relato fica guardado e vai para a validação quando você encerrar o inventário.`,
+        depAtual: { nome: selectedDeposito.nome, codigo: selectedDeposito.codigo }, posicao: cur[0], sku, qtd, tipo, modo: 'colocacao', skuFixo: true, cancelarTxt: 'Voltar à posição', salvarTxt: 'Salvar relato' }, r => {
+          if (!r) return;
+          const eu = relQuem();
+          ppRegistrar(p.st, p.sku, p.qtd, Object.assign(r, { posicao: cur[0], por: eu.nome || eu.login || '', login: eu.login || '', em: new Date().toISOString() }));
+        });
     }
 
     function ppVazia() {
@@ -13820,11 +13986,12 @@
         const cf = (d.st !== 'vazia' && d.qtdFis > 0) ? [{ produto: d.skuFis, quantidade: d.qtdFis, hora: formatHoraBR(it.hora), vezes: 1, naoContado: false, locacao: d.loc }] : [];
         const tp = { numero: 1, colaborador: s.responsavel, dataInicio: s.inicio, dataFim: fim, contagemFisica: cf, divergencias: [], escopoRecontagem: null, resultado: 'divergente' };
         tp.divergencias = construirLinhasComparativas([tp], ds).filter(l => l.status === 'divergente').map(l => ({ produto: l.sku, sistema: l.sistema === null ? 0 : l.sistema, fisico: l.fisico === null ? 0 : l.fisico, diferenca: (l.fisico === null ? 0 : l.fisico) - (l.sistema === null ? 0 : l.sistema), temSistema: l.sistema !== null, temFisico: l.fisico !== null, confirmada: false }));
-        inventarios.unshift({ id: invId + '-' + (k + 1), deposito: { nome: s.deposito, codigo: s.codigo }, dadosSistema: ds, tentativas: [tp], status: 'divergente', dataFinal: fim, origem: 'porta-palete', rua: s.rua, posicao: d.loc, soValidacao: true, paiId: invId });
+        inventarios.unshift({ id: invId + '-' + (k + 1), deposito: { nome: s.deposito, codigo: s.codigo }, dadosSistema: ds, tentativas: [tp], status: 'divergente', dataFinal: fim, origem: 'porta-palete', rua: s.rua, posicao: d.loc, ...(it.relato ? { relatos: [Object.assign({ chave: it.relato.sku }, it.relato)] } : {}), soValidacao: true, paiId: invId });
       });
       localStorage.setItem('tbx_inventarios', JSON.stringify(inventarios));
       s.fim = fim; s.invId = invId; ppSalvar();
       ppMostrarResumo(s, detalhes, tentativa.resultado);
+      if (posDiv.length) avisoBackoffice();
     }
 
     const PP_ST = { ok: 'ok', div: 'divergente', sku: 'SKU incorreto', vazia: 'vazia' };
