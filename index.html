@@ -2928,7 +2928,7 @@
           if (avisado) return;
           try {
             const t = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
-            const m = t.match(/<meta name="tbx-versao" content="20261212-110000"]+)"/);
+            const m = t.match(/<meta name="tbx-versao" content="([^"]+)"/);
             if (m && m[1] !== minha) { avisado = true; recarregarQuandoPossivel('Há uma versão nova do site.'); }
           } catch (e) {}
         }
