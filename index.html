@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261212-090000">
+  <meta name="tbx-versao" content="20261212-050000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -3725,7 +3725,7 @@
       const cobInvsDoDia = (nome, y) => inventarios.filter(i => i && !i.soValidacao && !i.paiId && i.dataFinal && i.deposito && i.deposito.nome === nome && !isNaN(new Date(i.dataFinal)) && indYmd(new Date(i.dataFinal)) === y);
       function indCobHtml() {
         cobDiv.clear();
-        const dias = cobDias(), hoje = indYmd(new Date()), vistos = indLerVistos();
+        const dias = cobDias(), hoje = window.diarioHojeOp ? diarioHojeOp() : indYmd(new Date()), vistos = indLerVistos();
         const chave = COB_SIGLAS.map(sg => (depositosCad || []).find(d => String(d.sigla || '').toUpperCase() === sg)).filter(Boolean);
         const nomesChave = new Set(chave.map(d => d.nome));
         const outrosNomes = [...new Set(inventarios.filter(i => i && !i.soValidacao && !i.paiId && i.dataFinal && i.deposito && !nomesChave.has(i.deposito.nome) && dias.includes(indYmd(new Date(i.dataFinal)))).map(i => i.deposito.nome))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -9757,6 +9757,12 @@
     const DIARIOS_SIGLAS = Object.keys(DIARIO_REGRAS);
     const DIARIO_JUST_KEY = 'tbx_diario_justificativas';
     const diaYmd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // DIA OPERACIONAL: o 2º turno passa da meia-noite. Inventário finalizado entre 00:00 e 02:59 conta para o dia ANTERIOR
+    // (ex.: "Final do 2º turno" às 00:05 do dia 13 é do dia 12), e até as 03:00 a escolha de turno ainda mostra os turnos do dia anterior.
+    const DIARIO_VIRADA_H = 3;
+    function diarioDiaOp(d) { const x = new Date(d); if (isNaN(x)) return ''; if (x.getHours() < DIARIO_VIRADA_H) x.setDate(x.getDate() - 1); return diaYmd(x); }
+    const diarioHojeOp = () => diarioDiaOp(new Date());
+    window.diarioDiaOp = diarioDiaOp; window.diarioHojeOp = diarioHojeOp;
     function diarioInicio() {
       let ate = '2026-11-20';
       try { const m = JSON.parse(localStorage.getItem('tbx_ind_manual')); if (m && m.ate) ate = String(m.ate).slice(0, 10); } catch (e) {}
@@ -9779,7 +9785,7 @@
         if (!i || i.soValidacao || i.paiId || !i.dataFinal || !i.deposito) return;
         if (String(i.deposito.codigo || '').toUpperCase() !== sg && i.deposito.nome !== dep.nome) return;
         const d = new Date(i.dataFinal); if (isNaN(d)) return;
-        const y = diaYmd(d); if (!m.has(y)) m.set(y, []); m.get(y).push(i);
+        const y = diarioDiaOp(d); if (!m.has(y)) m.set(y, []); m.get(y).push(i);
       });
       m.forEach(l => l.sort((a, b) => new Date(a.dataFinal) - new Date(b.dataFinal)));
       return m;
@@ -9795,7 +9801,7 @@
     function diarioFaltas(dep) {
       if (diarioEhTeste(dep)) return [];
       const ini = diarioInicio(), porDia = diarioInvsPorDia(dep), out = [];
-      const [a, m, d] = ini.split('-').map(Number), dia = new Date(a, m - 1, d), hoje = diaYmd(new Date());
+      const [a, m, d] = ini.split('-').map(Number), dia = new Date(a, m - 1, d), hoje = diarioHojeOp();
       for (let k = 0; k < 400; k++) {
         const y = diaYmd(dia); if (y >= hoje) break;
         if (dia.getDay() !== 0 && dia.getDay() !== 6) { const oc = diarioOcupacao(dep, y, porDia); diarioSlots(dep, y).forEach(s => { if (!oc[s.id]) out.push({ dia: y, slot: s }); }); }
@@ -9803,7 +9809,7 @@
       }
       return out;
     }
-    function diarioDiaUtilAnterior() { const d = new Date(); d.setDate(d.getDate() - 1); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1); return diaYmd(d); }
+    function diarioDiaUtilAnterior() { const [ha, hm, hd] = diarioHojeOp().split('-').map(Number), d = new Date(ha, hm - 1, hd); d.setDate(d.getDate() - 1); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1); return diaYmd(d); }
     // Justificativas dos turnos não feitos (opcional): [{ id: 'SIGLA|AAAA-MM-DD|turno', texto, por, em }]
     function diarioJustLista() { try { return JSON.parse(localStorage.getItem(DIARIO_JUST_KEY)) || []; } catch (e) { return []; } }
     const diarioJustId = (dep, ymd, slotId) => `${diarioSigla(dep)}|${ymd}|${slotId}`;
@@ -9847,7 +9853,7 @@
       const box = document.getElementById('deposito-turno-box'); if (!box) return;
       const dep = selectedDeposito && depositosCad.find(d => d.nome === selectedDeposito.nome || diarioSigla(d) === String(selectedDeposito.codigo || '').toUpperCase());
       if (!diarioEh(dep) || (typeof ppEhPortaPalete === 'function' && ppEhPortaPalete(selectedDeposito.nome))) { box.classList.add('hidden'); box.innerHTML = ''; selectedDeposito.turnoSlot = null; return; }
-      const hoje = diaYmd(new Date()), slots = diarioSlots(dep, hoje), oc = diarioOcupacao(dep, hoje);
+      const hoje = diarioHojeOp(), slots = diarioSlots(dep, hoje), oc = diarioOcupacao(dep, hoje);
       const teste = diarioEhTeste(dep);
       if (teste) Object.keys(oc).forEach(k => delete oc[k]);   // depósito teste: todos os turnos ficam livres para refazer
       const livres = slots.filter(s => !oc[s.id]);
