@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261212-123500">
+  <meta name="tbx-versao" content="20261212-131000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -8516,7 +8516,7 @@
             acoes = '<span class="text-slate-300">-</span>';
           } else if (val) {
             const rncv = cnRncDe(inv, l.sku), agv = !rncv && cnRncAgVal(inv, l.sku);
-            situacao = `<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Entrou no saldo ${val.tipo === 'fisico' ? 'físico' : 'sistema'} (${val.qtd})</span>${rncv ? ` <span class="px-2 py-1 rounded-full text-xs font-semibold bg-sky-100 text-sky-800">RNC ${escHtml(rncv.numero)}</span>` : agv ? ' <span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : ''}`;
+            situacao = `<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">${cnValTxt(val)}</span>${rncv ? ` <span class="px-2 py-1 rounded-full text-xs font-semibold bg-sky-100 text-sky-800">RNC ${escHtml(rncv.numero)}</span>` : agv ? ' <span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : ''}`;
             acoes = `<button onclick="cnDesfazerEntrada('${inv.id}', '${skuAttr}')" class="text-xs text-rose-600 hover:underline mr-2">Desfazer</button><button onclick="abrirDesconsiderar('${tbodyId}', '${skuAttr}')" title="Desconsiderar remove essas unidades do saldo do inventário" class="px-2 py-1 rounded-lg text-xs font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Desconsiderar</button>`;
           } else {
             situacao = '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pendente</span>';
@@ -8526,9 +8526,10 @@
               ? `<button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" title="Abrir / editar a RNC" class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-100 text-sky-800 hover:bg-sky-200 mr-1"><i class="fa-solid fa-file-circle-check mr-1"></i>RNC ${escHtml(rnc.numero)}</button>`
               : ag ? '<span title="A RNC está pendente na tela de R.N.C" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-800 mr-1 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>'
               : `<button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC</button><button onclick="cnRncAgValFazer('${inv.id}', ['${skuAttr}'])" title="Deixar a RNC para depois (fica pendente na tela de R.N.C)" class="px-2 py-1 rounded-lg text-xs font-semibold border border-amber-400 text-amber-800 hover:bg-amber-100 mr-1"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</button>`;
+            const relL = cnRelatoDe(inv, l.sku), btnTxt = !relL ? 'Dar entrada' : relL.modo === 'retirada' ? 'Dar saída' : relL.modo === 'naomexi' ? 'Validar' : 'Dar entrada';
             const btnEntrada = dif === 0 ? '' : (rnc || ag)
-              ? `<button onclick="cnDarEntrada('${inv.id}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 mr-1">Dar entrada</button>`
-              : `<button disabled title="Faça a RNC antes de dar entrada" class="px-2 py-1 rounded-lg text-xs font-semibold bg-slate-200 text-slate-400 cursor-not-allowed mr-1">Dar entrada</button>`;
+              ? `<button onclick="cnDarEntrada('${inv.id}', '${skuAttr}')" title="${escHtml(relL ? 'Conforme o relato: ' + cnRelAcaoTxt(relL) : '')}" class="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 mr-1">${btnTxt}</button>`
+              : `<button disabled title="Faça a RNC antes de validar" class="px-2 py-1 rounded-lg text-xs font-semibold bg-slate-200 text-slate-400 cursor-not-allowed mr-1">${btnTxt}</button>`;
             acoes = `${btnRnc}${btnEntrada}<button onclick="abrirDesconsiderar('${tbodyId}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Desconsiderar</button>`;
           }
           return `<tr class="hover:bg-blue-50/50">
@@ -8962,19 +8963,33 @@
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
       let obs = '';
       if (status === 'recusada') { obs = prompt(`Recusar a divergência relatada (${r0.sku}, ${r0.qtd} un.)?\n\nEscreva o motivo da recusa:`, ''); if (obs == null) return; obs = obs.trim(); if (obs.length < 3) { alert('Escreva o motivo da recusa.'); return; } }
-      else { obs = prompt(`Validar a divergência relatada (${r0.sku}, ${r0.qtd} un., ${relDep(r0.origem)} → ${relDep(r0.destino)})?\n\nObservação (opcional):`, ''); if (obs == null) return; obs = obs.trim(); }
+      else {
+        if (r0.modo === 'retirada') { const pre = cnMovDoRelato(r0, {}); if (pre && pre.erro) { alert(pre.erro); return; } }
+        obs = prompt(`Validar a divergência relatada (${r0.sku}, ${r0.qtd} un., ${relDep(r0.origem)} → ${relDep(r0.destino)})?${r0.modo ? '\n\nIsto vai ' + cnRelAcaoTxt(r0) + '.' : ''}\n\nObservação (opcional):`, ''); if (obs == null) return; obs = obs.trim(); }
       const eu = relQuem();
-      relMudar(id, r => { r.status = status; r.decisao = { por: eu.nome, login: eu.login, em: new Date().toISOString(), obs }; relEvento(r, status, obs); });
+      let mov = null;
+      if (status === 'validada' && (r0.modo === 'colocacao' || r0.modo === 'retirada')) {
+        const x = cnMovDoRelato(r0, { deposito: 'INV.AT', codigo: 'INV.AT', origem: 'relato', responsavel: eu.nome, data: new Date().toISOString(), invId: null, relatoId: r0.id,
+          posicao: (r0.origem && r0.origem.posicao) || (r0.destino && r0.destino.posicao) || '', rnc: r0.rnc ? { id: r0.rnc.id, numero: r0.rnc.numero } : null,
+          obs: `Divergência relatada por ${r0.nome || r0.login || ''}: ${rwModoTxt(r0.modo)}${obs ? ' · ' + obs : ''}` });
+        if (x.erro) { alert(x.erro); return; }
+        mov = x.mov; movimentos.push(mov); cnSalvarMov();
+      }
+      relMudar(id, r => { r.status = status; r.decisao = { por: eu.nome, login: eu.login, em: new Date().toISOString(), obs }; if (mov) r.movId = mov.id; relEvento(r, status, obs); });
       try { tbxLog('Divergência relatada', status === 'validada' ? 'Validou divergência relatada' : 'Recusou divergência relatada', `${r0.sku} · ${r0.qtd} un. · relatada por ${r0.nome || r0.login}${obs ? ' · ' + obs : ''}`); } catch (e) {}
     }
     function relDesfazer(id) {
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
-      if (!confirm(`Voltar a divergência relatada (${r0.sku}) para "A validar"?`)) return;
-      relMudar(id, r => { relEvento(r, 'desfeita', r.status === 'validada' ? 'estava validada' : r.status === 'recusada' ? 'estava recusada' : ''); r.status = 'pendente'; delete r.decisao; });
+      const movR = r0.movId ? movimentos.find(m => m.id === r0.movId) : null;
+      if (movR && movR.operacao !== 'saida' && cnSaldoSku(movR.sku, movR.tipo) - (Number(movR.qtd) || 0) < 0) { alert(`Não dá para desfazer: parte desta entrada já saiu do saldo ${movR.tipo === 'fisico' ? 'físico' : 'sistema'} do INV.AT.`); return; }
+      if (!confirm(`Voltar a divergência relatada (${r0.sku}) para "A validar"?${movR ? '\n\nA ' + (movR.operacao === 'saida' ? 'saída' : 'entrada') + ' de ' + movR.qtd + ' un. no saldo do INV.AT será desfeita.' : ''}`)) return;
+      if (movR) { movimentos = movimentos.filter(m => m.id !== movR.id); cnSalvarMov(); }
+      relMudar(id, r => { delete r.movId; relEvento(r, 'desfeita', r.status === 'validada' ? 'estava validada' : r.status === 'recusada' ? 'estava recusada' : ''); r.status = 'pendente'; delete r.decisao; });
       try { tbxLog('Divergência relatada', 'Voltou para a validação', `${r0.sku} · ${r0.qtd} un.`); } catch (e) {}
     }
     function relExcluir(id) {
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
+      if (r0.movId && movimentos.some(m => m.id === r0.movId)) { alert('Este relato já mexeu no saldo do INV.AT. Use "Desfazer" antes de excluir.'); return; }
       if (!confirm(`Excluir a divergência relatada (${r0.sku}, ${r0.qtd} un.)? Não dá para desfazer.`)) return;
       relGravar(relLer().filter(x => x.id !== id)); cnRenderValidacao();
       try { tbxLog('Divergência relatada', 'Excluiu divergência relatada', `${r0.sku} · ${r0.qtd} un.`); } catch (e) {}
@@ -9226,6 +9241,48 @@
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', cnRncMontarBlocos); else cnRncMontarBlocos();
 
+    // RELATO x SALDO DO INV.AT: ao validar, o que a pessoa relatou mexe no saldo do INV.AT (Controle de Inventário).
+    // Colocou no INV.AT → ENTRADA (físico ou sistema). Retirou do INV.AT → SAÍDA, só se houver saldo suficiente (senão bloqueia e avisa).
+    // "Não mexi no INV.AT" → só valida, o saldo não muda.
+    function cnRelatoDe(inv, sku) { return ((inv && inv.relatos) || []).find(r => r && r.modo && (r.sku === sku || r.chave === sku)) || null; }
+    const cnTipoNomeG = tp => tp === 'sistema' ? 'SISTEMA' : 'FÍSICO';
+    function cnMovDoRelato(r, base) {
+      if (!r || (r.modo !== 'colocacao' && r.modo !== 'retirada')) return null;
+      const tipo = r.tipo === 'sistema' ? 'sistema' : 'fisico', qtd = Number(r.qtd) || 0, sku = String(r.sku || '').trim();
+      if (!sku || qtd <= 0) return { erro: 'O relato está sem produto ou sem quantidade. Corrija ou recuse o relato.' };
+      if (r.modo === 'retirada') {
+        const s = cnSaldoSku(sku, tipo);
+        if (s < qtd) return { erro: `Não tem como retirar do saldo.\n\nO relato diz que saíram ${qtd} un. do ${cnTipoNomeG(tipo)} do INV.AT (produto ${sku}), mas o saldo ${cnTipoNomeG(tipo)} do INV.AT tem ${s} un.\n\nA divergência continua pendente. Confira o saldo ou corrija/recuse o relato.` };
+      }
+      const nome = o => o ? (o.nome || o.codigo || '') : '';
+      const mov = Object.assign({ id: Date.now().toString() + Math.random().toString(36).slice(2, 6), sku, tipo, operacao: r.modo === 'colocacao' ? 'entrada' : 'saida', qtd }, base);
+      if (r.modo === 'colocacao') mov.depOrigem = nome(r.origem); else mov.depDestino = nome(r.destino);
+      return { mov };
+    }
+    const cnRelAcaoTxt = r => !r ? '' : r.modo === 'naomexi' ? 'validar sem mexer no saldo do INV.AT' : `dar ${r.modo === 'colocacao' ? 'ENTRADA' : 'SAÍDA'} de ${r.qtd} un. no saldo ${cnTipoNomeG(r.tipo)} do INV.AT`;
+    const cnValTxt = v => v.decisao === 'naomexi' ? 'Validada · não mexeu no INV.AT'
+      : v.decisao === 'saida' ? `Saiu do saldo ${v.tipo === 'fisico' ? 'físico' : 'sistema'} (${v.qtd})` : `Entrou no saldo ${v.tipo === 'fisico' ? 'físico' : 'sistema'} (${v.qtd})`;
+    function cnValidarPeloRelato(inv, sku, l, rel, resp, rnc0, ag0) {
+      const agora = new Date().toISOString();
+      if (rel.modo === 'naomexi') {
+        if (!confirm(`Validar ${sku}?\n\nA pessoa relatou que NÃO mexeu no INV.AT (${relDep(rel.origem)} → ${relDep(rel.destino)}, ${rel.qtd} un. ${rel.tipo === 'sistema' ? 'sistema' : 'físico'}).\nO saldo do INV.AT não muda.\nResponsável: ${resp}`)) return;
+        inv.validacoes = inv.validacoes || {};
+        inv.validacoes[sku] = { decisao: 'naomexi', tipo: rel.tipo, qtd: Number(rel.qtd) || 0, data: agora, responsavel: resp };
+      } else {
+        const x = cnMovDoRelato(rel, { deposito: inv.deposito.nome, codigo: inv.deposito.codigo, origem: 'validacao', posicao: inv.posicao || '', responsavel: resp, responsavelInventario: cnNomesInv(inv), data: agora, invId: inv.id,
+          obs: `Relato do inventário de ${formatDateBR(inv.dataFinal)}${inv.posicao ? ' na posição ' + inv.posicao : ''}: ${rwModoTxt(rel.modo)} (físico ${l.fisico == null ? 0 : l.fisico} x sistema ${l.sistema == null ? 0 : l.sistema})` });
+        if (x.erro) { alert(x.erro); return; }
+        const m = x.mov;
+        if (!confirm(`Conforme o relato, ${cnRelAcaoTxt(rel)} (produto ${sku})?\n${m.operacao === 'entrada' ? 'Veio de: ' + (m.depOrigem || '—') : 'Foi para: ' + (m.depDestino || '—')}\nResponsável: ${resp}`)) return;
+        m.rnc = rnc0 ? { id: rnc0.id, numero: rnc0.numero } : null; if (ag0) m.rncAguardando = ag0;
+        movimentos.push(m); cnSalvarMov();
+        inv.validacoes = inv.validacoes || {};
+        inv.validacoes[sku] = { decisao: m.operacao, tipo: m.tipo, qtd: m.qtd, movId: m.id, data: agora, responsavel: resp };
+      }
+      localStorage.setItem('tbx_inventarios', JSON.stringify(inventarios));
+      try { tbxLog('Validação', 'Validou pelo relato', `${sku} · ${cnRelAcaoTxt(rel)}`); } catch (e) {}
+      cnRenderValidacao();
+    }
     function cnDarEntrada(invId, sku) {
       const inv = inventarios.find(i => i.id === invId);
       const tabela = tabelasComparativas[`val-${invId}`];
@@ -9234,6 +9291,8 @@
       const rnc0 = cnRncDe(inv, sku), ag0 = rnc0 ? null : cnRncAgVal(inv, sku);
       if (!rnc0 && !ag0) { alert('Para dar entrada é obrigatório fazer a RNC desta divergência (ou colocar como "Aguardando RNC").'); return; }
       const resp = cnResponsavelAtual('cn-val-responsavel'); if (!resp) return;
+      const relInv = cnRelatoDe(inv, sku);
+      if (relInv) return cnValidarPeloRelato(inv, sku, l, relInv, resp, rnc0, ag0);
       const dif = (l.fisico == null ? 0 : l.fisico) - (l.sistema == null ? 0 : l.sistema);
       if (dif === 0) return;
       const tipo = dif > 0 ? 'fisico' : 'sistema';
@@ -9257,8 +9316,8 @@
       const inv = inventarios.find(i => i.id === invId);
       if (!inv || !inv.validacoes || !inv.validacoes[sku]) return;
       const val = inv.validacoes[sku], movE = movimentos.find(m => m.id === val.movId);
-      if (movE && cnSaldoSku(movE.sku, movE.tipo) - (Number(movE.qtd) || 0) < 0) { alert(`Não dá para desfazer: parte desta entrada já saiu do saldo ${movE.tipo === 'fisico' ? 'físico' : 'sistema'} (saldo atual ${cnSaldoSku(movE.sku, movE.tipo)}). Desfazer deixaria o saldo negativo.`); return; }
-      if (!confirm('Desfazer esta entrada? O movimento será removido do saldo e do histórico.')) return;
+      if (movE && movE.operacao !== 'saida' && cnSaldoSku(movE.sku, movE.tipo) - (Number(movE.qtd) || 0) < 0) { alert(`Não dá para desfazer: parte desta entrada já saiu do saldo ${movE.tipo === 'fisico' ? 'físico' : 'sistema'} (saldo atual ${cnSaldoSku(movE.sku, movE.tipo)}). Desfazer deixaria o saldo negativo.`); return; }
+      if (!confirm(!movE ? 'Desfazer esta validação?' : `Desfazer esta ${movE.operacao === 'saida' ? 'saída' : 'entrada'}? O movimento será removido do saldo e do histórico.`)) return;
       const movId = inv.validacoes[sku].movId;
       movimentos = movimentos.filter(m => m.id !== movId); cnSalvarMov();
       delete inv.validacoes[sku];
