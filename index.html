@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261212-120000">
+  <meta name="tbx-versao" content="20261212-123500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -441,7 +441,7 @@
           <button class="sec" onclick="tbxDevSair()">Sair</button>`;
         document.body.appendChild(f);
       };
-      if (document.body) faixa(); else document.addEventListener('DOMContentLoaded', faixa);
+      // Sem faixa flutuante (atrapalhava o uso): Atualizar e Sair ficam só no menu do Grupo TBX; a cor laranja já indica o modo.
     })();
 
     // Mensagem por cima de tudo enquanto copia (funciona antes do app carregar)
@@ -3571,7 +3571,7 @@
       const podeInd = () => !!(window.usrPodeInd && usrPodeInd());
       const item = (acao, txt) => `<button onclick="${acao}" class="w-full flex items-center px-3 py-2.5 text-sm font-semibold text-slate-800 rounded-lg hover:bg-slate-100"><i class="fa-solid fa-right-left w-5 mr-2 text-slate-500"></i>${txt}</button>`;
       const itemDev = (acao, txt, ic) => `<button onclick="${acao}" class="w-full flex items-center px-3 py-2.5 text-sm font-semibold rounded-lg hover:bg-orange-50" style="color:#9a3412"><i class="fa-solid ${ic} w-5 mr-2"></i>${txt}</button>`;
-      const itensDev = () => window.TBX_DEV ? [itemDev('tbxDevAtualizar()', 'Atualizar dados do online', 'fa-rotate'), itemDev('tbxDevSair()', 'Sair do modo desenvolvedor', 'fa-right-from-bracket')]
+      const itensDev = () => window.TBX_DEV ? [itemDev('tbxDevAtualizar()', 'Atualizar dados do online' + (() => { try { const d = new Date(localStorage.getItem('tbxdev_atualizado_em')); return isNaN(d) ? '' : ' <span class="text-[11px] font-medium opacity-70 ml-1">(dados de ' + d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')</span>'; } catch (e) { return ''; } })(), 'fa-rotate'), itemDev('tbxDevSair()', 'Sair do modo desenvolvedor', 'fa-right-from-bracket')]
         : (window.tbxDevPode && tbxDevPode() ? [itemDev('tbxDevEntrar()', 'Modo desenvolvedor', 'fa-flask')] : []);
       function fecharMenu() { ['logo-menu', 'ind-logo-menu'].forEach(id => { const m = $(id); if (m) m.classList.add('hidden'); }); }
       const aberto = id => { const o = $(id); return !!(o && !o.classList.contains('hidden')); };
