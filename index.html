@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261214-171000">
+  <meta name="tbx-versao" content="20261214-180000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -739,6 +739,11 @@
         <button onclick="switchTab('checklist-pp')" id="nav-checklist-pp" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
           <i class="fa-solid fa-clipboard-list w-5 h-5 mr-3 flex items-center justify-center text-slate-400"></i>
           <span class="sidebar-label">Checklist porta-palete</span>
+        </button>
+
+        <button onclick="switchTab('rma')" id="nav-rma" class="nav-btn hidden w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
+          <i class="fa-solid fa-box-open w-5 h-5 mr-3 flex items-center justify-center text-slate-400"></i>
+          <span class="sidebar-label">Report RMA</span>
         </button>
 
         <button onclick="switchTab('relato-div')" id="nav-relato-div" class="nav-btn w-full flex items-center px-4 py-3 text-sm font-medium rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-all duration-200">
@@ -2138,6 +2143,7 @@
       <!-- SECTION: INVENTÁRIOS FEITOS (por dia, um botão por depósito) -->
       <section id="sec-inventarios-feitos" class="hidden"></section>
       <section id="sec-checklist-pp" class="hidden"></section>
+      <section id="sec-rma" class="hidden"></section>
       <section id="sec-relato-div" class="hidden"></section>
       <section id="sec-almox-inv" class="hidden"></section>
       <section id="sec-isopor-inv" class="hidden"></section>
@@ -3128,7 +3134,7 @@
     (function () {
       const ADM_LOGIN = 'murilo.h', ADM_NOME = 'Murilo Henrique Santos Barboza', SENHA_PADRAO = '123qwe', KEY = 'tbx_usuarios', SESS = 'tbx_usuario_sessao';
       // Telas controláveis (id = o de switchTab). Inventário ('depositos') é de todos; Usuários é só de ADM.
-      const TELAS = [['controle-inventario', 'Visualização'], ['controle-novo', 'Controle'], ['segregados', 'Segregados'], ['mpchp', 'MP.CHP'], ['inv-chp', 'Inventário CHP'], ['adm-at', 'ADM.AT'], ['avaria-ind', 'Indicador de Avaria'], ['plataforma', 'Plataforma'], ['opcoes', 'Cadastro'], ['inventarios-feitos', 'Inventários feitos (dentro da Visualização)']];
+      const TELAS = [['controle-inventario', 'Visualização'], ['controle-novo', 'Controle'], ['segregados', 'Segregados'], ['mpchp', 'MP.CHP'], ['inv-chp', 'Inventário CHP'], ['adm-at', 'ADM.AT'], ['avaria-ind', 'Indicador de Avaria'], ['plataforma', 'Plataforma'], ['opcoes', 'Cadastro'], ['rma', 'Report RMA'], ['inventarios-feitos', 'Inventários feitos (dentro da Visualização)']];
       const nz = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '').toLowerCase();
       const loginDe = nome => { const p = String(nome || '').trim().split(/\s+/).filter(Boolean); if (!p.length) return ''; const a = nz(p[0]), b = p[1] ? nz(p[1]).charAt(0) : ''; return b ? a + '.' + b : a; };
       const colabs = () => { try { return JSON.parse(localStorage.getItem('tbx_colaboradores')) || []; } catch (e) { return []; } };
@@ -4355,6 +4361,7 @@
       window.tbxRncSalva = function (ctx, r) {
         rncModo = false; const bar = $('treino-rnc-bar'); if (bar) bar.style.display = 'none';
         esconder('treino-overlay');
+        if (ctx && ctx.rmaId) { if (window.rmaRncFeita) rmaRncFeita(ctx.rmaId, r); return; }
         if (ctx && ctx.checklist) { if (window.ppckDocSalvo) ppckDocSalvo(ctx, r); return; }
         if (window.cnRncSalva) cnRncSalva(ctx, r);
       };
@@ -4362,8 +4369,8 @@
       window.tbxDocDeChecklist = function (ctx) {
         const o = montar(), f = $('treino-frame');
         rncModo = true;
-        $('treino-rnc-txt').innerText = (ctx.tipo === 'ori' ? 'Orientação' : 'R.N.C') + ' do checklist porta-palete (' + (ctx.itens || []).length + ' posição(ões)): confira, complete e salve para voltar.';
-        $('treino-rnc-btn').innerHTML = '<i class="fa-solid fa-arrow-left mr-1"></i>Cancelar e voltar ao checklist';
+        $('treino-rnc-txt').innerText = ctx.rmaId ? 'R.N.C do Report RMA (já com o texto e as fotos): confira, complete e salve para voltar.' : (ctx.tipo === 'ori' ? 'Orientação' : 'R.N.C') + ' do checklist porta-palete (' + (ctx.itens || []).length + ' posição(ões)): confira, complete e salve para voltar.';
+        $('treino-rnc-btn').innerHTML = '<i class="fa-solid fa-arrow-left mr-1"></i>' + (ctx.rmaId ? 'Cancelar e voltar ao Report RMA' : 'Cancelar e voltar ao checklist');
         $('treino-rnc-bar').style.display = 'flex';
         o.classList.remove('hidden');
         const abrir = () => { try { f.contentWindow.docNovoDeChecklist(ctx); } catch (e) { console.error(e); } };
@@ -4521,7 +4528,7 @@
       if (invTrava() && !invRestaurando) { invAviso(); return; }
       if (tabId === 'inventarios-feitos') { window.visAba = 'feitos'; tabId = 'controle-inventario'; }
       if (window.usrPode && !usrPode(tabId)) return;
-      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp', 'relato-div', 'almox-inv', 'isopor-inv'];
+      const tabs = ['depositos', 'controle-inventario', 'controle-novo', 'segregados', 'adm-at', 'dc-az', 'dc-at', 'opcoes', 'mpchp', 'avaria-ind', 'plataforma', 'usuarios', 'inventarios-feitos', 'checklist-pp', 'inv-chp', 'relato-div', 'almox-inv', 'isopor-inv', 'rma'];
       const titles = {
         'depositos': 'Inventário',
         'controle-inventario': 'Visualização de Inventário',
@@ -4537,6 +4544,7 @@
         'usuarios': 'Usuários',
         'inventarios-feitos': 'Inventários feitos',
         'checklist-pp': 'Checklist porta-palete',
+        'rma': 'Report RMA',
         'relato-div': 'Relatar divergência',
         'almox-inv': 'Inventário Almoxarifado',
         'isopor-inv': 'Inventário de Isopor',
@@ -4570,6 +4578,7 @@
       if (tabId === 'usuarios') usrRender();
       if (tabId === 'checklist-pp' && window.ppckAbrir) ppckAbrir();
       if (tabId === 'relato-div') relRender();
+      if (tabId === 'rma' && window.rmaAbrirTela) rmaAbrirTela();
       if (tabId === 'almox-inv' && window.almoxAbrir) almoxAbrir();
       if (tabId === 'isopor-inv' && window.isopAbrir) isopAbrir();
       if (tabId === 'inv-chp' && window.ichpAbrir) ichpAbrir();
@@ -9144,6 +9153,7 @@
       }
       if (p.tipo === 'checklist' && p.alvo && window.ppckDocSalvo) ppckDocSalvo({ tipo: 'rnc', itens: p.alvo.itens }, r, true);
       if (p.tipo === 'relato' && p.alvo && window.relRncFeita) relRncFeita(p.alvo.relatoId, r);
+      if (p.tipo === 'rma' && p.alvo && window.rmaRncFeita) rmaRncFeita(p.alvo.rmaId, r);
       try { tbxLog('R.N.C', 'Criou a R.N.C que estava aguardando', `N°${r.numero} — ${p.titulo || ''}` + (nm ? ` · ${nm} movimento(s) ligado(s)` : '')); } catch (e) {}
       try { if (typeof cnRenderValidacao === 'function') cnRenderValidacao(); if (typeof cnRenderManual === 'function') cnRenderManual(); } catch (e) {}
     };
@@ -15114,5 +15124,223 @@
       setInterval(vigiar, 1500);
     })();
 </script>
+  <script>
+    /* RMA-INICIO */
+    // REPORT RMA: produto com DEFEITO ou ERRO OPERACIONAL. Quem reporta manda fotos (várias), NFD, quantidade e informações.
+    // Cada report exige uma R.N.C (feita pelo ADM; não entra no INV.AT nem na Validação) e só é resolvido com a RESPOSTA do ADM,
+    // que diz o que fazer com o produto. Histórico: quando foi enviado, quando a RNC foi feita e quando foi resolvido.
+    //   tbx_rma = [{ id, num, criadoEm, login, nome, tipo: 'defeito'|'operacional', sku, qtd, nfd, info, nFotos,
+    //                rnc: {id, numero, em} | null, rncAguard, resposta: { acao, texto, por, login, em } | null, eventos: [{ t, em, por, obs }] }]
+    //   tbx_rma_f_<id> = [dataURL, ...]   (fotos em chave própria)
+    (function () {
+      const KEY = 'tbx_rma', FKEY = id => 'tbx_rma_f_' + id, MOD = 'Report RMA', MAXF = 12;
+      const $ = id => document.getElementById(id);
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const ler = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+      const gravar = l => localStorage.setItem(KEY, JSON.stringify(l));
+      const fotosDe = id => { try { const v = JSON.parse(localStorage.getItem(FKEY(id))); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+      const ehAdm = () => { try { return !!(window.usrEhAdm && usrEhAdm()); } catch (e) { return false; } };
+      const eu = () => { try { const s = usrSessao(); return s ? { login: s.login || '', nome: s.nome || s.login || '' } : { login: '', nome: '' }; } catch (e) { return { login: '', nome: '' }; } };
+      const dh = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+      const TIPOS = { defeito: 'Defeito', operacional: 'Erro operacional' };
+      const ACOES = ['Devolver ao estoque', 'Descartar / sucata', 'Devolver ao fornecedor', 'Trocar o produto', 'Segregar e aguardar', 'Outro'];
+      const numTxt = r => 'RMA-' + String(r.num || 0).padStart(4, '0');
+      const situ = r => r.resposta ? 'resolvido' : r.rnc ? 'rnc' : 'enviado';
+      const SIT = { enviado: ['Aguardando RNC', 'bg-amber-100 text-amber-800'], rnc: ['RNC feita · falta a resposta', 'bg-sky-100 text-sky-800'], resolvido: ['Resolvido', 'bg-emerald-100 text-emerald-800'] };
+      const dias = (a, b) => { const x = (new Date(b || Date.now()) - new Date(a)) / 864e5; return isNaN(x) ? '' : x < 1 ? 'menos de 1 dia' : Math.floor(x) + ' dia(s)'; };
+      const evento = (r, t, obs) => { r.eventos = r.eventos || []; r.eventos.push({ t, em: new Date().toISOString(), por: eu().nome, obs: obs || '' }); };
+      const mudar = (id, fn) => { const l = ler(), r = l.find(x => x.id === id); if (!r) return null; fn(r); gravar(l); return r; };
+      const log = (a, d) => { try { tbxLog(MOD, a, d); } catch (e) {} };
+
+      const S = { aba: 'novo', filtro: 'aberto', draft: null, msg: '', enviando: false };
+      const draftNovo = () => { S.draft = { tipo: '', sku: '', qtd: '', nfd: '', info: '', fotos: [] }; };
+
+      // ---------- fotos: reduz para no máx. 1280 px ----------
+      function carregarImg(src) { return new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = src; }); }
+      async function reduzir(file) {
+        const url = URL.createObjectURL(file);
+        try {
+          const img = await carregarImg(url), M = 1280, k = Math.min(1, M / Math.max(img.naturalWidth, img.naturalHeight));
+          const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          return cv.toDataURL('image/jpeg', 0.75);
+        } finally { URL.revokeObjectURL(url); }
+      }
+      window.rmaFotos = async function (input) {
+        const fs = [...(input.files || [])]; input.value = ''; if (!fs.length || !S.draft) return;
+        for (const f of fs) {
+          if (S.draft.fotos.length >= MAXF) { alert(`No máximo ${MAXF} fotos por report.`); break; }
+          try { S.draft.fotos.push(await reduzir(f)); } catch (e) { alert('Não consegui abrir uma das fotos.'); }
+        }
+        render();
+      };
+      window.rmaTirarFoto = function (i) { if (S.draft) { S.draft.fotos.splice(i, 1); render(); } };
+      window.rmaVerFoto = function (src) {
+        const o = document.createElement('div'); o.className = 'fixed inset-0 z-[300] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out';
+        o.onclick = () => o.remove(); o.innerHTML = `<img src="${src}" class="max-w-full max-h-full rounded-lg">`; document.body.appendChild(o);
+      };
+      window.rmaCampo = function (k, v) { if (S.draft) S.draft[k] = v; if (k === 'tipo') render(); };
+
+      window.rmaEnviar = function () {
+        if (S.enviando) return;
+        const d = S.draft, q = parseInt(d.qtd, 10);
+        const erro = !d.tipo ? 'Escolha se é DEFEITO ou ERRO OPERACIONAL.'
+          : !d.sku.trim() ? 'Informe o produto (SKU).'
+          : !(q > 0) ? 'Informe a quantidade.'
+          : !d.nfd.trim() ? 'Informe a NFD (nota fiscal de devolução).'
+          : d.info.trim().length < 5 ? 'Escreva as informações do caso (o que aconteceu).'
+          : !d.fotos.length ? 'Coloque pelo menos uma foto do produto.' : '';
+        if (erro) { S.msg = ''; const e = $('rma-erro'); if (e) { e.innerText = erro; e.classList.remove('hidden'); } return; }
+        S.enviando = true;
+        try {
+          const l = ler(), id = 'rma_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), agora = new Date().toISOString(), q0 = eu();
+          localStorage.setItem(FKEY(id), JSON.stringify(d.fotos));      // fotos primeiro: a lista nunca aponta para fotos que não existem
+          const r = { id, num: l.reduce((m, x) => Math.max(m, x.num || 0), 0) + 1, criadoEm: agora, login: q0.login, nome: q0.nome, tipo: d.tipo, sku: d.sku.trim().toUpperCase(), qtd: q,
+            nfd: d.nfd.trim(), info: d.info.trim(), nFotos: d.fotos.length, rnc: null, resposta: null, eventos: [{ t: 'enviado', em: agora, por: q0.nome, obs: '' }] };
+          l.push(r); gravar(l);
+          log('Enviou report', `${numTxt(r)} · ${TIPOS[r.tipo]} · ${r.sku} · ${r.qtd} un. · NFD ${r.nfd}`);
+          draftNovo(); S.msg = `${numTxt(r)} enviado (${dh(agora)}). Acompanhe em "Histórico".`;
+        } catch (e) { console.error(e); alert('Não foi possível enviar: ' + (e && e.message || e)); }
+        S.enviando = false; render(); window.scrollTo(0, 0);
+      };
+
+      // ---------- R.N.C (obrigatória, feita pelo ADM) ----------
+      const textoRnc = r => `REPORT RMA ${numTxt(r)} — ${TIPOS[r.tipo].toUpperCase()}\nReportado por ${r.nome || r.login} em ${dh(r.criadoEm)}.\n• Produto: ${r.sku} — ${r.qtd} un.\n• NFD: ${r.nfd}\n\n${r.info}`;
+      window.rmaFazerRnc = function (id) {
+        if (!ehAdm()) return;
+        const r = ler().find(x => x.id === id); if (!r) return;
+        if (r.rnc) { if (window.tbxFazerRnc) tbxFazerRnc({ ver: true, rncId: r.rnc.id, sku: r.sku }); return; }
+        if (typeof window.tbxDocDeChecklist !== 'function') { alert('O módulo de Treinamento não está disponível.'); return; }
+        const fotos = fotosDe(id), fotosTexto = {}; let marc = '';
+        fotos.forEach((f, i) => { fotosTexto[String(i + 1)] = f; marc += `[FOTO ${i + 1}]\n`; });
+        tbxDocDeChecklist({ rmaId: id, tipo: 'rnc', texto: textoRnc(r) + (marc ? '\n\n' + marc : ''), fotosTexto, fotos: [], turnos: [],
+          origem: `Report RMA ${numTxt(r)} (${TIPOS[r.tipo]}) · NFD ${r.nfd}`, responsavel: r.tipo === 'operacional' ? '' : '', titulo: 'Report RMA' });
+      };
+      window.rmaAguardarRnc = function (id) {
+        if (!ehAdm()) return;
+        const r = ler().find(x => x.id === id); if (!r || r.rnc || r.rncAguard) return;
+        if (!confirm(`Colocar ${numTxt(r)} como AGUARDANDO R.N.C?\n\nA RNC fica pendente na tela de R.N.C (Treinamento), já com o texto do report.`)) return;
+        const ag = window.tbxRncAguardCriar({ tipo: 'rma', titulo: `Report RMA ${numTxt(r)} — ${TIPOS[r.tipo]} — ${r.sku}`, texto: textoRnc(r), sku: r.sku, origem: `Report RMA ${numTxt(r)} · NFD ${r.nfd}`, responsavel: '', alvo: { rmaId: id } });
+        mudar(id, x => { x.rncAguard = ag; evento(x, 'aguardando_rnc'); }); render();
+      };
+      // chamada quando a RNC é salva (direto ou a partir da pendência)
+      window.rmaRncFeita = function (id, rnc) {
+        const r = mudar(id, x => { x.rnc = { id: rnc.id, numero: rnc.numero, em: new Date().toISOString() }; delete x.rncAguard; evento(x, 'rnc', 'N° ' + (rnc.numero || '')); });
+        if (r) log('RNC feita', `${numTxt(r)} · RNC N° ${rnc.numero || ''}`);
+        render();
+      };
+
+      // ---------- resposta do ADM (resolve) ----------
+      window.rmaResponder = function (id) {
+        if (!ehAdm()) return;
+        const r = ler().find(x => x.id === id); if (!r) return;
+        if (!r.rnc) { alert('Primeiro faça a R.N.C deste report. A resposta só é liberada com a RNC feita.'); return; }
+        const m = document.createElement('div'); m.id = 'rma-resp'; m.className = 'fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-4';
+        m.innerHTML = `<div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5">
+          <div class="text-lg font-bold text-slate-800 mb-1">Responder ${numTxt(r)}</div>
+          <div class="text-xs text-slate-500 mb-4">${esc(TIPOS[r.tipo])} · ${esc(r.sku)} · ${r.qtd} un. · reportado por ${esc(r.nome || r.login)}</div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">O que fazer com o produto</label>
+          <select id="rma-resp-acao" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm mb-3"><option value="">Escolha…</option>${ACOES.map(a => `<option ${r.resposta && r.resposta.acao === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Resposta / orientação para quem reportou</label>
+          <textarea id="rma-resp-txt" rows="4" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Explique o que deve ser feito com o produto...">${esc(r.resposta ? r.resposta.texto : '')}</textarea>
+          <div id="rma-resp-erro" class="hidden text-sm text-rose-600 mt-2"></div>
+          <div class="flex justify-end gap-2 mt-4"><button onclick="document.getElementById('rma-resp').remove()" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-600">Cancelar</button>
+          <button onclick="rmaSalvarResposta('${id}')" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700">Enviar resposta e resolver</button></div></div>`;
+        document.body.appendChild(m);
+      };
+      window.rmaSalvarResposta = function (id) {
+        const acao = $('rma-resp-acao').value, txt = $('rma-resp-txt').value.trim(), e = $('rma-resp-erro');
+        const erro = !acao ? 'Escolha o que fazer com o produto.' : txt.length < 3 ? 'Escreva a resposta para quem reportou.' : '';
+        if (erro) { e.innerText = erro; e.classList.remove('hidden'); return; }
+        const q = eu();
+        const r = mudar(id, x => { const era = !!x.resposta; x.resposta = { acao, texto: txt, por: q.nome, login: q.login, em: new Date().toISOString() }; evento(x, era ? 'resposta_editada' : 'resolvido', acao); });
+        $('rma-resp').remove();
+        if (r) log('Respondeu e resolveu', `${numTxt(r)} · ${acao} · ${txt}`);
+        render();
+      };
+      window.rmaReabrir = function (id) {
+        if (!ehAdm()) return;
+        const r = ler().find(x => x.id === id); if (!r || !r.resposta) return;
+        if (!confirm(`Reabrir ${numTxt(r)}? A resposta é retirada e o report volta para "em aberto".`)) return;
+        mudar(id, x => { evento(x, 'reaberto', x.resposta.acao); x.resposta = null; }); log('Reabriu', numTxt(r)); render();
+      };
+
+      // ---------- telas ----------
+      const card = (r, aberto) => {
+        const s = situ(r), [st, cl] = SIT[s], fotos = aberto ? fotosDe(r.id) : [];
+        const linha = (ic, cor, txt, quando) => `<div class="flex items-start gap-2 text-xs"><i class="fa-solid ${ic} ${cor} mt-0.5 w-4"></i><div><span class="font-semibold text-slate-700">${txt}</span>${quando ? `<span class="text-slate-400"> · ${quando}</span>` : ''}</div></div>`;
+        const rncTxt = r.rnc ? linha('fa-file-circle-check', 'text-sky-600', `RNC N° ${esc(r.rnc.numero || '')} feita`, dh(r.rnc.em)) : linha('fa-file-circle-exclamation', 'text-amber-500', r.rncAguard ? 'RNC: aguardando (pendente na tela de R.N.C)' : 'RNC: ainda não feita', '');
+        const resTxt = r.resposta ? linha('fa-circle-check', 'text-emerald-600', `Resolvido por ${esc(r.resposta.por)} (${dias(r.criadoEm, r.resposta.em)} depois do envio)`, dh(r.resposta.em)) : linha('fa-hourglass-half', 'text-slate-400', `Em aberto há ${dias(r.criadoEm)}`, '');
+        const adm = ehAdm();
+        const btn = (on, txt, c) => `<button onclick="${on}" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${c}">${txt}</button>`;
+        const acoes = adm ? [
+          r.rnc ? btn(`rmaFazerRnc('${r.id}')`, '<i class="fa-solid fa-eye mr-1"></i>Ver RNC', 'bg-sky-100 text-sky-800 hover:bg-sky-200')
+            : btn(`rmaFazerRnc('${r.id}')`, '<i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC', 'bg-amber-500 text-white hover:bg-amber-600') + (r.rncAguard ? '' : btn(`rmaAguardarRnc('${r.id}')`, '<i class="fa-regular fa-clock mr-1"></i>Aguardando RNC', 'border border-amber-400 text-amber-800 hover:bg-amber-50')),
+          r.resposta ? btn(`rmaResponder('${r.id}')`, 'Editar resposta', 'border border-slate-300 text-slate-600 hover:bg-slate-50') + btn(`rmaReabrir('${r.id}')`, 'Reabrir', 'text-rose-600 hover:underline')
+            : r.rnc ? btn(`rmaResponder('${r.id}')`, '<i class="fa-solid fa-reply mr-1"></i>Responder', 'bg-emerald-600 text-white hover:bg-emerald-700')
+            : `<button disabled title="Faça a RNC antes de responder" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 text-slate-400 cursor-not-allowed"><i class="fa-solid fa-reply mr-1"></i>Responder</button>`
+        ].join('') : '';
+        return `<div class="bg-white rounded-xl border ${s === 'resolvido' ? 'border-emerald-200' : 'border-slate-200'} shadow-sm" data-rma="${r.id}">
+          <div class="px-4 py-3 flex flex-wrap items-center gap-2 border-b border-slate-100 cursor-pointer" onclick="rmaAbrir('${r.id}')">
+            <span class="font-mono font-bold text-slate-800">${numTxt(r)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${r.tipo === 'defeito' ? 'bg-rose-100 text-rose-700' : 'bg-violet-100 text-violet-800'}">${TIPOS[r.tipo]}</span>
+            <span class="font-mono font-semibold text-slate-700">${esc(r.sku)}</span><span class="text-sm text-slate-500">${r.qtd} un. · NFD ${esc(r.nfd)}</span>
+            <span class="ml-auto px-2 py-0.5 rounded-full text-[11px] font-semibold ${cl}">${st}</span>
+            <i class="fa-solid fa-chevron-${aberto ? 'up' : 'down'} text-slate-400 text-xs"></i></div>
+          <div class="px-4 py-3 grid gap-1.5">
+            ${linha('fa-paper-plane', 'text-slate-500', `Enviado por ${esc(r.nome || r.login)}`, dh(r.criadoEm))}${rncTxt}${resTxt}
+            ${r.resposta ? `<div class="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2"><div class="text-[11px] font-bold uppercase text-emerald-700">Resposta: ${esc(r.resposta.acao)}</div><div class="text-sm text-emerald-900 whitespace-pre-line">${esc(r.resposta.texto)}</div></div>` : ''}
+            ${aberto ? `<div class="mt-2 text-sm text-slate-700 whitespace-pre-line"><span class="text-xs font-semibold text-slate-500 block">Informações</span>${esc(r.info)}</div>
+              <div class="mt-2 grid grid-cols-3 sm:grid-cols-6 gap-2">${fotos.map(f => `<img src="${f}" onclick="rmaVerFoto(this.src)" class="w-full h-24 object-cover rounded-lg border border-slate-200 cursor-zoom-in">`).join('') || '<span class="text-xs text-slate-400">Sem fotos neste computador ainda (sincronizando).</span>'}</div>
+              <div class="mt-2 text-[11px] text-slate-400">${(r.eventos || []).map(ev => `${dh(ev.em)} — ${esc({ enviado: 'enviado', aguardando_rnc: 'aguardando RNC', rnc: 'RNC feita', resolvido: 'resolvido', resposta_editada: 'resposta editada', reaberto: 'reaberto' }[ev.t] || ev.t)}${ev.obs ? ' (' + esc(ev.obs) + ')' : ''} · ${esc(ev.por || '')}`).join('<br>')}</div>` : ''}
+            ${acoes ? `<div class="mt-2 flex flex-wrap gap-2">${acoes}</div>` : ''}
+          </div></div>`;
+      };
+      let abertoId = null;
+      window.rmaAbrir = function (id) { abertoId = abertoId === id ? null : id; render(); };
+      window.rmaAba = function (a) { S.aba = a; S.msg = ''; render(); };
+      window.rmaFiltro = function (f) { S.filtro = f; render(); };
+
+      function telaNovo() {
+        const d = S.draft, op = (v, t, ic, cor) => `<button type="button" onclick="rmaCampo('tipo','${v}')" class="flex-1 px-4 py-4 rounded-xl border-2 text-left ${d.tipo === v ? cor : 'border-slate-200 hover:border-slate-300'}"><i class="fa-solid ${ic} mr-2"></i><span class="font-bold">${t}</span></button>`;
+        const inp = (k, rot, ph, tp) => `<div><label class="block text-xs font-semibold text-slate-600 mb-1">${rot}</label><input ${tp ? `type="${tp}" min="1"` : ''} value="${esc(d[k])}" oninput="rmaCampo('${k}', this.value)" placeholder="${ph}" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm ${k === 'sku' ? 'font-mono uppercase' : ''}"></div>`;
+        return `${S.msg ? `<div class="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold px-4 py-3"><i class="fa-solid fa-circle-check mr-2"></i>${esc(S.msg)}</div>` : ''}
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 grid gap-4 max-w-3xl">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-2">O que é?</label><div class="flex flex-col sm:flex-row gap-3">
+              ${op('defeito', 'Defeito', 'fa-screwdriver-wrench', 'border-rose-400 bg-rose-50 text-rose-800')}${op('operacional', 'Erro operacional', 'fa-person-circle-exclamation', 'border-violet-400 bg-violet-50 text-violet-800')}</div></div>
+            <div class="grid sm:grid-cols-3 gap-3">${inp('sku', 'Produto (SKU)', 'Ex.: VAB0019-C')}${inp('qtd', 'Quantidade', '0', 'number')}${inp('nfd', 'NFD (nota fiscal de devolução)', 'Número da NFD')}</div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Informações do caso</label><textarea rows="4" oninput="rmaCampo('info', this.value)" placeholder="${d.tipo === 'operacional' ? 'O que aconteceu na operação? Onde, quando, como foi encontrado...' : 'Qual é o defeito? Como foi encontrado...'}" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">${esc(d.info)}</textarea></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Fotos do produto (${d.fotos.length}/${MAXF})</label>
+              <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">${d.fotos.map((f, i) => `<div class="relative"><img src="${f}" onclick="rmaVerFoto(this.src)" class="w-full h-24 object-cover rounded-lg border border-slate-200 cursor-zoom-in"><button type="button" onclick="rmaTirarFoto(${i})" title="Remover" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-white/90 text-rose-600 text-xs"><i class="fa-solid fa-xmark"></i></button></div>`).join('')}
+                ${d.fotos.length < MAXF ? `<label class="h-24 rounded-lg border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-xs font-semibold text-slate-500 cursor-pointer hover:bg-slate-50"><i class="fa-solid fa-camera text-lg mb-1"></i>Câmera<input type="file" accept="image/*" capture="environment" class="hidden" onchange="rmaFotos(this)"></label>
+                <label class="h-24 rounded-lg border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-xs font-semibold text-slate-500 cursor-pointer hover:bg-slate-50"><i class="fa-solid fa-images text-lg mb-1"></i>Galeria<input type="file" accept="image/*" multiple class="hidden" onchange="rmaFotos(this)"></label>` : ''}</div></div>
+            <div id="rma-erro" class="hidden text-sm font-semibold text-rose-600"></div>
+            <div class="flex justify-end"><button onclick="rmaEnviar()" class="px-5 py-2.5 rounded-lg bg-tbx-navy text-white text-sm font-semibold hover:opacity-90"><i class="fa-solid fa-paper-plane mr-2"></i>Enviar report</button></div>
+          </div>`;
+      }
+      function telaHist() {
+        const adm = ehAdm(), q = eu();
+        let l = ler().filter(r => adm || r.login === q.login).sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
+        const n = { aberto: l.filter(r => !r.resposta).length, resolvido: l.filter(r => r.resposta).length, todos: l.length };
+        l = l.filter(r => S.filtro === 'todos' || (S.filtro === 'resolvido' ? !!r.resposta : !r.resposta));
+        const fb = (f, t) => `<button onclick="rmaFiltro('${f}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${S.filtro === f ? 'bg-slate-800 text-white' : 'bg-white border border-slate-300 text-slate-600'}">${t} (${n[f]})</button>`;
+        return `<div class="flex flex-wrap gap-2 mb-3">${fb('aberto', 'Em aberto')}${fb('resolvido', 'Resolvidos')}${fb('todos', 'Todos')}</div>
+          <p class="text-xs text-slate-500 mb-3">${adm ? 'Todo report precisa de R.N.C. Depois da RNC, responda dizendo o que fazer com o produto: aí ele fica resolvido.' : 'Aqui ficam os seus reports. Quando houver resposta, ela aparece em verde dizendo o que fazer com o produto.'}</p>
+          <div class="grid gap-3">${l.map(r => card(r, abertoId === r.id)).join('') || '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-400">Nenhum report aqui.</div>'}</div>`;
+      }
+      function render() {
+        const sec = $('sec-rma'); if (!sec || sec.classList.contains('hidden')) return;
+        if (!S.draft) draftNovo();
+        const aberto = ler().filter(r => !r.resposta && (ehAdm() || r.login === eu().login)).length;
+        const ab = (a, t) => `<button onclick="rmaAba('${a}')" class="px-4 py-2 rounded-lg text-sm font-semibold ${S.aba === a ? 'bg-tbx-navy text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'}">${t}</button>`;
+        sec.innerHTML = `<div class="flex flex-wrap gap-2 mb-4">${ab('novo', '<i class="fa-solid fa-plus mr-1"></i>Novo report')}${ab('hist', `<i class="fa-solid fa-clock-rotate-left mr-1"></i>Histórico${aberto ? ` <span class="ml-1 px-1.5 rounded-full bg-amber-400 text-slate-900 text-xs">${aberto}</span>` : ''}`)}</div>
+          ${S.aba === 'novo' ? telaNovo() : telaHist()}`;
+      }
+      window.rmaRender = render;
+      window.rmaAbrirTela = function () { if (!S.draft) draftNovo(); render(); };
+      try { if (window.TBXArmazem && TBXArmazem.observar) TBXArmazem.observar(k => { if (k === KEY || String(k).startsWith('tbx_rma_f_')) { clearTimeout(window.__rmaT); window.__rmaT = setTimeout(() => { if (S.aba === 'hist') render(); }, 400); } }); } catch (e) {}
+    })();
+    /* RMA-FIM */
+  </script>
 </body>
 </html>
