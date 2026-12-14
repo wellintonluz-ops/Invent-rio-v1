@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261212-131000">
+  <meta name="tbx-versao" content="20261214-171000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -1494,7 +1494,7 @@
             <button id="cn-val-aba-pendente" onclick="cnValAbaSel('pendente')" class="px-4 py-2 rounded-lg text-sm font-semibold"></button>
             <button id="cn-val-aba-validada" onclick="cnValAbaSel('validada')" class="px-4 py-2 rounded-lg text-sm font-semibold"></button>
           </div>
-          <p class="text-xs text-slate-500 mb-3">Para cada divergência, decida: <b>Dar entrada</b> (a sobra entra no saldo físico ou do sistema e começa o histórico do item) ou <b>Desconsiderar</b> (precisa de justificativa; conta como OK). Para dar entrada é obrigatório <b>Fazer RNC</b> antes.</p>
+          <p class="text-xs text-slate-500 mb-3">Para cada divergência, decida: <b>Dar entrada</b> (a sobra entra no saldo físico ou do sistema e começa o histórico do item) ou <b>Desconsiderar</b> (precisa de justificativa; conta como OK). A divergência só sai de <b>A validar</b> quando estiver validada <b>e</b> com a RNC feita. Para dar entrada é obrigatório <b>Fazer RNC</b> antes.</p>
           <div id="cn-val-lista" class="space-y-4"></div>
         </div>
 
@@ -8478,7 +8478,8 @@
     function cnRenderValidacao() {
       const container = document.getElementById('cn-val-lista');
       const invs = inventarios.filter(inv => inv.status === 'divergente' && !inv.semValidacao).sort((a, b) => new Date(b.dataFinal) - new Date(a.dataFinal));
-      const feita = (inv, l) => !!(l.desconsiderada || (inv.validacoes && inv.validacoes[l.sku]));
+      // Só sai de "A validar" com as DUAS etapas: validação + RNC feita (aguardando RNC ainda não conta). Desconsiderar conta como OK.
+      const feita = (inv, l) => !!(l.desconsiderada || (inv.validacoes && inv.validacoes[l.sku] && cnRncDe(inv, l.sku)));
       let nPend = 0, nOk = 0;
       const blocos = invs.map(inv => {
         const linhas = construirLinhasComparativas(inv.tentativas, inv.dadosSistema, inv.desconsideradas).filter(l => l.status === 'divergente');
@@ -8486,7 +8487,8 @@
         linhas.forEach(l => feita(inv, l) ? nOk++ : nPend++);
         return { inv, todas: linhas };
       });
-      const relTodos = relLer(), relPend = relTodos.filter(r => r.status === 'pendente'), relFeitos = relTodos.filter(r => r.status !== 'pendente');
+      const relTodos = relLer(), relOk = r => r.status === 'recusada' || (r.status === 'validada' && !!r.rnc),
+        relPend = relTodos.filter(r => !relOk(r)), relFeitos = relTodos.filter(relOk);
       nPend += relPend.length; nOk += relFeitos.length;
       const relBloco = relValHtml(cnValAba === 'pendente' ? relPend : relFeitos, cnValAba);
       const ativa = 'px-4 py-2 rounded-lg text-sm font-semibold bg-tbx-navy text-white', inativa = 'px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-slate-300 text-slate-600 hover:bg-slate-50';
@@ -8937,7 +8939,7 @@
       const rows = lista.map(r => {
         const rncTag = r.rnc ? `<span class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-100 text-sky-800 mr-1">RNC ${escHtml(r.rnc.numero || '')}</span>`
           : ag(r) ? '<span class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-800 mr-1 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : '';
-        const sit = r.status === 'validada' ? '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Validada</span>'
+        const sit = r.status === 'validada' ? '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Validada</span>' + (r.rnc ? '' : '<div class="text-[11px] font-semibold text-amber-700 mt-1">Falta a RNC</div>')
           : r.status === 'recusada' ? '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">Recusada</span>'
           : '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pendente</span>';
         const acoes = r.status === 'pendente'
@@ -9289,7 +9291,7 @@
       const l = tabela && tabela.linhas.find(x => x.sku === sku);
       if (!inv || !l) return;
       const rnc0 = cnRncDe(inv, sku), ag0 = rnc0 ? null : cnRncAgVal(inv, sku);
-      if (!rnc0 && !ag0) { alert('Para dar entrada é obrigatório fazer a RNC desta divergência (ou colocar como "Aguardando RNC").'); return; }
+      if (!rnc0 && !ag0) { alert('Para dar entrada é obrigatório fazer a RNC desta divergência (ou colocar como "Aguardando RNC"). A divergência só sai de "A validar" depois de validada E com a RNC feita.'); return; }
       const resp = cnResponsavelAtual('cn-val-responsavel'); if (!resp) return;
       const relInv = cnRelatoDe(inv, sku);
       if (relInv) return cnValidarPeloRelato(inv, sku, l, relInv, resp, rnc0, ag0);
