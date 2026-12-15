@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261215-090000">
+  <meta name="tbx-versao" content="20261215-104500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4711,7 +4711,7 @@
       function render() {
         const sec = $('sec-almox-inv'); if (!sec) return;
         if (tela === 'tipo') return sec.innerHTML = htmlTipo();
-        if (tela === 'colar') { sec.innerHTML = htmlColar(); almoxPrevia(); return; }
+        if (tela === 'colar') { sec.innerHTML = htmlColar(); almoxPrevia(); return; }   // 'colar' = tela de subir o arquivo do sistema
         if (tela === 'contar') { const inv = atualId && ler(atualId); if (inv && inv.status === 'andamento') return sec.innerHTML = htmlContar(inv); tela = 'inicio'; }
         if (tela === 'lista') return sec.innerHTML = htmlLista();
         if (tela === 'detalhe') { const inv = detId && ler(detId); if (inv) return sec.innerHTML = htmlDetalhe(inv); tela = 'lista'; return render(); }
@@ -4728,11 +4728,11 @@
             <button onclick="almoxContinuar('${ab.id}')" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-bold"><i class="fa-solid fa-play mr-1"></i>Continuar contagem</button></div>`; })() : '';
         return `<div class="max-w-3xl space-y-5">${cartao(`
           <h3 class="text-base font-bold text-slate-800"><i class="fa-solid fa-box-archive text-tbx-navy mr-2"></i>Inventário Almoxarifado</h3>
-          <p class="text-xs text-slate-500 mt-1">Cole a lista do sistema e confira produto por produto: <b>OK</b> (está certo), <b>NC</b> (não contado) ou <b>X</b> (divergente). Fica salvo aqui, com o seu login (${esc(u.nome)}).</p>
+          <p class="text-xs text-slate-500 mt-1">Suba o arquivo de estoque do sistema e confira produto por produto: <b>OK</b> (está certo), <b>NC</b> (não contado) ou <b>X</b> (divergente). Fica salvo aqui, com o seu login (${esc(u.nome)}).</p>
           ${aviso}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
             <button onclick="almoxNovo()" class="text-left rounded-xl border-2 border-tbx-navy/20 hover:border-tbx-navy bg-blue-50/40 p-5 transition">
-              <i class="fa-solid fa-play text-2xl text-tbx-navy"></i><p class="mt-3 text-base font-bold text-slate-800">Iniciar inventário</p><p class="text-xs text-slate-500 mt-1">Escolher interno ou externo, colar a lista e contar.</p></button>
+              <i class="fa-solid fa-play text-2xl text-tbx-navy"></i><p class="mt-3 text-base font-bold text-slate-800">Iniciar inventário</p><p class="text-xs text-slate-500 mt-1">Escolher interno ou externo, subir o arquivo do sistema e contar.</p></button>
             <button onclick="almoxVerLista()" class="text-left rounded-xl border-2 border-slate-200 hover:border-slate-400 bg-white p-5 transition">
               <i class="fa-solid fa-list-check text-2xl text-slate-500"></i><p class="mt-3 text-base font-bold text-slate-800">Ver inventários</p><p class="text-xs text-slate-500 mt-1">O que já foi inventariado: quem fez, data, horário e resultado.</p></button>
           </div>`)}</div>`;
@@ -4748,14 +4748,52 @@
       }
 
       function htmlColar() {
+        const arqs = previa && previa.arquivos ? previa.arquivos : [];
         return `<div class="max-w-5xl space-y-5">${cartao(`${btnVoltar("almoxIr('tipo')")}
-          <div class="flex flex-wrap items-baseline gap-2 mt-3"><h3 class="text-base font-bold text-slate-800">Cole a lista do sistema</h3><span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-tbx-navy">${esc(TIPOS[tipoSel])}</span></div>
-          <p class="text-xs text-slate-500 mt-1">No sistema, selecione a tabela inteira (do título <b>CÓDIGO</b> até a última linha), copie (Ctrl+C) e cole aqui (Ctrl+V). Pode colar várias páginas, uma embaixo da outra. Ficam só <b>Código, Descrição, Endereço e QTD</b> (dados do sistema); o resto é descartado.</p>
-          <textarea id="almox-colar" data-sem-corretor spellcheck="false" oninput="almoxPrevia()" rows="6" placeholder="Cole aqui..." class="mt-3 w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono">${esc(previa ? previa.txt : '')}</textarea>
+          <div class="flex flex-wrap items-baseline gap-2 mt-3"><h3 class="text-base font-bold text-slate-800">Suba o arquivo de estoque do sistema</h3><span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-tbx-navy">${esc(TIPOS[tipoSel])}</span></div>
+          <p class="text-xs text-slate-500 mt-1">Exporte o estoque do sistema em Excel (ex.: <b>estoque_…_Almox.Interno.xlsx</b>, <b>…_Almox.PortaPallet.xlsx</b>, <b>…_Almox.Blocado.xlsx</b>) e suba aqui. Pode subir <b>mais de um arquivo</b> de uma vez. Ficam só <b>Código, Descrição, Endereço e Quantidade</b>, que são os dados do sistema para a contagem.</p>
+          <label class="mt-4 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-tbx-navy/40 hover:border-tbx-navy hover:bg-blue-50/40 p-6 cursor-pointer text-center">
+            <i class="fa-solid fa-file-excel text-3xl text-emerald-600"></i><span class="text-sm font-bold text-slate-800">${arqs.length ? 'Trocar arquivo(s)' : 'Escolher arquivo(s)'}</span><span class="text-xs text-slate-500">.xlsx, .xls ou .csv</span>
+            <input id="almox-arq" type="file" accept=".xlsx,.xls,.csv" multiple class="hidden" onchange="almoxArquivos(this)"></label>
+          ${arqs.length ? `<div class="mt-3 flex flex-wrap gap-2">${arqs.map(a => `<span class="px-2.5 py-1 rounded-full text-xs font-semibold ${a.erro ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}"><i class="fa-solid ${a.erro ? 'fa-triangle-exclamation' : 'fa-file-circle-check'} mr-1"></i>${esc(a.nome)} · ${a.erro ? esc(a.erro) : a.n + ' produto(s)'}</span>`).join('')}</div>` : ''}
           <div id="almox-previa" class="mt-4"></div>
-          <div class="mt-4 pt-4 border-t border-slate-200 flex flex-wrap items-center gap-3"><p class="text-xs text-slate-500 flex-1 min-w-[220px]">Não tem lista do sistema? Comece sem lista e vá <b>inserindo as posições</b> durante a contagem.</p>
+          <div class="mt-4 pt-4 border-t border-slate-200 flex flex-wrap items-center gap-3"><p class="text-xs text-slate-500 flex-1 min-w-[220px]">Não tem o arquivo do sistema? Comece sem lista e vá <b>inserindo as posições</b> durante a contagem.</p>
             <button onclick="almoxComecar(true)" class="px-4 py-2 rounded-lg text-sm font-bold border border-tbx-navy text-tbx-navy hover:bg-blue-50"><i class="fa-solid fa-plus mr-1"></i>Começar sem lista</button></div>`)}</div>`;
       }
+
+      // Lê a planilha de estoque do sistema: cabeçalho Código · Código de origem · Descrição · Depósito · Endereço · Unidade · Estoque de Segurança · Quantidade · Tipo
+      function lerPlanilha(rows) {
+        const hi = rows.findIndex(r => r.some(c => norm(c) === 'codigo') && r.some(c => /^(quant|qtd)/.test(norm(c))));
+        if (hi < 0) return { erro: 'não achei as colunas Código e Quantidade' };
+        const cab = rows[hi], ach = re => cab.findIndex(c => re.test(norm(c)));
+        const ix = { codigo: cab.findIndex(c => norm(c) === 'codigo'), descricao: ach(/^descri/), deposito: ach(/^deposito/), endereco: ach(/^endere/), qtd: ach(/^(quant|qtd)/) };
+        const itens = []; let ignoradas = 0;
+        rows.slice(hi + 1).forEach(r => {
+          const cel = k => ix[k] >= 0 && r[ix[k]] != null ? r[ix[k]] : '';
+          const codigo = String(cel('codigo')).trim(), qv = cel('qtd'), q = typeof qv === 'number' ? qv : num(qv);
+          if (!codigo && !String(qv).trim()) return;                    // linha vazia
+          if (!codigo || q == null) { ignoradas++; return; }
+          itens.push({ codigo, descricao: String(cel('descricao')).trim(), deposito: String(cel('deposito')).trim(), endereco: String(cel('endereco')).trim(), qtd: q });
+        });
+        return { itens, ignoradas };
+      }
+      window.almoxArquivos = async function (input) {
+        const fs = [...(input.files || [])]; input.value = ''; if (!fs.length) return;
+        if (!window.XLSX) { alert('O leitor de Excel não carregou. Atualize a página (F5) e tente de novo.'); return; }
+        const res = { itens: [], ignoradas: 0, arquivos: [] };
+        for (const f of fs) {
+          try {
+            const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]], rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+            const r = lerPlanilha(rows);
+            if (r.erro) { res.arquivos.push({ nome: f.name, erro: r.erro }); continue; }
+            res.itens.push(...r.itens); res.ignoradas += r.ignoradas; res.arquivos.push({ nome: f.name, n: r.itens.length });
+          } catch (e) { res.arquivos.push({ nome: f.name, erro: 'não consegui abrir' }); }
+        }
+        if (!res.itens.length && !res.arquivos.some(a => a.erro)) res.erro = 'Os arquivos não têm nenhum produto.';
+        else if (!res.itens.length) res.erro = 'Nenhum arquivo pôde ser lido. Confira se é a planilha de estoque exportada do sistema.';
+        previa = res; render();
+      };
 
       function htmlPrevia(r) {
         if (r.erro) return `<p class="text-sm text-rose-600 font-semibold">${esc(r.erro)}</p>`;
@@ -4764,7 +4802,7 @@
         const chaves = {}; r.itens.forEach(it => { const k = norm(it.codigo) + '|' + norm(it.endereco); chaves[k] = (chaves[k] || 0) + 1; });
         const dup = Object.values(chaves).filter(n => n > 1).reduce((a, n) => a + n - 1, 0);
         const avisos = [
-          outro ? `<b>${outro}</b> linha(s) são do depósito ${tipoSel === 'interno' ? '<b>externo</b>' : '<b>interno</b>'}, mas você escolheu ${esc(TIPOS[tipoSel])}. Confira se colou a lista certa.` : '',
+          outro ? `<b>${outro}</b> linha(s) são do depósito ${tipoSel === 'interno' ? '<b>externo</b>' : '<b>interno</b>'}, mas você escolheu ${esc(TIPOS[tipoSel])}. Confira se subiu o arquivo certo.` : '',
           dup ? `<b>${dup}</b> linha(s) repetida(s) (mesmo código e endereço).` : '',
           r.ignoradas ? `${r.ignoradas} linha(s) sem código ou sem quantidade foram ignoradas.` : ''
         ].filter(Boolean);
@@ -5026,15 +5064,11 @@
         if (ab) { alert('Você já tem uma contagem do almoxarifado em andamento. Termine (finalize ou abandone) antes de começar outra.'); return almoxContinuar(ab.id); }
         tipoSel = ''; previa = null; tela = 'tipo'; render();
       };
-      window.almoxEscolherTipo = k => { tipoSel = k; previa = null; tela = 'colar'; render(); setTimeout(() => { const t = $('almox-colar'); if (t) t.focus(); }, 50); };
-      window.almoxPrevia = () => {
-        const t = $('almox-colar'), box = $('almox-previa'); if (!t || !box) return;
-        previa = Object.assign(interpretar(t.value), { txt: t.value });
-        box.innerHTML = htmlPrevia(previa);
-      };
+      window.almoxEscolherTipo = k => { tipoSel = k; previa = null; tela = 'colar'; render(); };
+      window.almoxPrevia = () => { const box = $('almox-previa'); if (box) box.innerHTML = previa ? htmlPrevia(previa) : ''; };
       window.almoxComecar = semLista => {
         if (!semLista && (!previa || !previa.itens.length)) return;
-        if (semLista && previa && previa.itens.length && !confirm('Você colou uma lista. Começar SEM ela (só inserindo posições)?')) return;
+        if (semLista && previa && previa.itens.length && !confirm('Você subiu o arquivo do sistema. Começar SEM ele (só inserindo posições)?')) return;
         if (semLista) previa = { itens: [] };
         const u = eu(); if (!u.login) { alert('Entre com o seu login para fazer o inventário.'); return; }
         if (minhaAberta()) { alert('Você já tem uma contagem do almoxarifado em andamento.'); return; }
