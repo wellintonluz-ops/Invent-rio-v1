@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261215-104500">
+  <meta name="tbx-versao" content="20261215-110000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -8646,26 +8646,45 @@
       }
       return { origem: null, destino: null, fixo: 'nenhum' };
     }
+    // Digitou no campo do depósito: se bater com um da lista (nome, código ou "Nome (CÓDIGO)"), escolhe; senão, ao sair do campo avisa.
+    window.rwDepDigitar = function (campo, el, final) {
+      if (!RW) return;
+      const v = String(el.value || '').trim(), n = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const deps = rwDeps(), rot = d => d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '');
+      let d = deps.find(x => n(rot(x)) === n(v) || n(x.codigo) === n(v) || n(x.nome) === n(v));
+      if (!d && final) { const parc = deps.filter(x => n(rot(x)).includes(n(v))); if (v && parc.length === 1) d = parc[0]; }
+      RW.digitado = RW.digitado || {};
+      const depois = fn => setTimeout(fn, 0);   // fora do evento (re-desenhar durante o blur dá erro no navegador)
+      if (d) { RW.digitado[campo] = ''; if (RW[campo] !== d.codigo || final) depois(() => rwSet(campo, d.codigo)); return; }
+      RW.digitado[campo] = v;
+      if (RW[campo]) { if (final) depois(() => rwSet(campo, '')); else rwSet(campo, '', true); } else if (final) depois(rwRender);
+    };
     function rwRender() {
       const m = rwCaixa(); if (!m || !RW) return;
       const o = RW.o, inv = !!o.depAtual, L = rwLados(), deps = rwDeps();
       const conf = (k, txt) => inv && (k === 'modo' ? o.modo : k === 'tipo' ? o.tipo : o.sku) ? `<label class="mt-2 inline-flex items-center gap-2 text-xs font-bold ${RW.conf[k] ? 'text-emerald-700' : 'text-rose-600'}"><input type="checkbox" ${RW.conf[k] ? 'checked' : ''} onchange="rwSet('conf.${k}', this.checked)" class="w-4 h-4"> ${txt}</label>` : '';
       const opt = (sel, excl) => `<option value="">Escolha o depósito…</option>` + deps.filter(d => !excl.includes(d.codigo)).map(d => `<option value="${escHtml(d.codigo)}" ${sel === d.codigo ? 'selected' : ''}>${escHtml(d.nome)} (${escHtml(d.codigo)})</option>`).join('');
+      // Depósito: pode DIGITAR para procurar, mas só vale um depósito da lista
+      const rotDep = d => d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '');
+      const escolha = (campo, sel, excl) => { const id = 'rw-dl-' + campo, lst = deps.filter(d => !excl.includes(d.codigo)), atual = deps.find(d => d.codigo === sel);
+        return `<input list="${id}" value="${escHtml(atual ? rotDep(atual) : (RW.digitado && RW.digitado[campo]) || '')}" placeholder="Digite ou escolha o depósito…" oninput="rwDepDigitar('${campo}', this, false)" onchange="rwDepDigitar('${campo}', this, true)" onfocus="this.select()" autocomplete="off" class="mt-1 w-full border ${RW.digitado && RW.digitado[campo] && !atual ? 'border-rose-400' : 'border-slate-300'} rounded-lg px-3 py-2 text-sm bg-white">
+          <datalist id="${id}">${lst.map(d => `<option value="${escHtml(rotDep(d))}"></option>`).join('')}</datalist>
+          ${RW.digitado && RW.digitado[campo] && !atual ? '<p class="text-[11px] font-semibold text-rose-600 mt-1">Escolha um depósito da lista.</p>' : ''}`; };
       const fixo = d => `<div class="mt-1 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-sm font-semibold text-slate-700"><i class="fa-solid fa-lock text-slate-400 mr-1"></i>${escHtml(d ? (d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '')) : '—')}</div>`;
       const posBox = (lado, d) => d && d.pp ? `<label class="block mt-2 text-xs font-bold text-slate-600">Posição no porta-palete *<input list="rw-pos-lista" value="${escHtml(RW[lado === 'origem' ? 'posOrigem' : 'posDestino'])}" oninput="this.value = this.value.toUpperCase(); rwSet('${lado === 'origem' ? 'posOrigem' : 'posDestino'}', this.value, true)" placeholder="Ex.: PP01.05.06.A" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></label>` : '';
       let lados = '';
       if (RW.modo === 'retirada' || RW.modo === 'colocacao') {
         const ladoLivre = L.fixo === 'origem' ? 'destino' : L.fixo === 'destino' ? 'origem' : '';
         lados = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu</p>${ladoLivre === 'origem' ? `<select onchange="rwSet('origem', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.origem, [])}</select>${posBox('origem', L.origem)}` : fixo(L.origem)}</div>
-          <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi</p>${ladoLivre === 'destino' ? `<select onchange="rwSet('destino', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.destino, [])}</select>${posBox('destino', L.destino)}` : fixo(L.destino)}</div></div>`;
+          <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu</p>${ladoLivre === 'origem' ? `${escolha('origem', RW.origem, [])}${posBox('origem', L.origem)}` : fixo(L.origem)}</div>
+          <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi</p>${ladoLivre === 'destino' ? `${escolha('destino', RW.destino, [])}${posBox('destino', L.destino)}` : fixo(L.destino)}</div></div>`;
       } else if (RW.modo === 'naomexi') {
         lados = inv ? `<p class="text-xs font-bold text-slate-600">O produto…</p>
           <div class="flex flex-wrap gap-2 mt-1">${[['saiu', `saiu de ${o.depAtual.nome}`], ['chegou', `chegou em ${o.depAtual.nome}`]].map(([k, t]) => `<button type="button" onclick="rwSet('sentido', '${k}')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold ${RW.sentido === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'}">${escHtml(t)}</button>`).join('')}</div>
-          ${RW.sentido ? `<label class="block mt-3 text-xs font-bold text-slate-600">${RW.sentido === 'saiu' ? 'Para qual depósito foi' : 'De qual depósito veio'} *<select onchange="rwSet('outro', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.outro, [o.depAtual.codigo])}</select></label>${posBox('outro', deps.find(d => d.codigo === RW.outro))}` : ''}`
+          ${RW.sentido ? `<label class="block mt-3 text-xs font-bold text-slate-600">${RW.sentido === 'saiu' ? 'Para qual depósito foi' : 'De qual depósito veio'} *${escolha('outro', RW.outro, [o.depAtual.codigo])}</label>${posBox('outro', deps.find(d => d.codigo === RW.outro))}` : ''}`
           : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu *</p><select onchange="rwSet('origem', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.origem, RW.destino ? [RW.destino] : [])}</select>${posBox('origem', L.origem)}</div>
-            <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi *</p><select onchange="rwSet('destino', this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">${opt(RW.destino, RW.origem ? [RW.origem] : [])}</select>${posBox('destino', L.destino)}</div></div>`;
+            <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu *</p>${escolha('origem', RW.origem, RW.destino ? [RW.destino] : [])}${posBox('origem', L.origem)}</div>
+            <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi *</p>${escolha('destino', RW.destino, RW.origem ? [RW.origem] : [])}${posBox('destino', L.destino)}</div></div>`;
       }
       const passo = n => `<span class="inline-flex w-6 h-6 rounded-full bg-tbx-navy text-white text-xs font-black items-center justify-center mr-2">${n}</span>`;
       m.innerHTML = `<div class="${RW.alvo ? 'bg-white rounded-xl border border-blue-100 shadow-sm w-full flex flex-col' : 'bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[94vh] flex flex-col'}">
@@ -8698,7 +8717,7 @@
       if (!RW) return;
       if (k.startsWith('conf.')) { RW.conf[k.slice(5)] = !!v; return rwRender(); }
       RW[k] = v;
-      if (k === 'modo') { RW.origem = ''; RW.destino = ''; RW.outro = ''; RW.sentido = ''; RW.posOrigem = ''; RW.posDestino = ''; if (RW.o.depAtual && RW.o.modo) RW.conf.modo = v === RW.o.modo ? RW.conf.modo : true; }
+      if (k === 'modo') { RW.digitado = {}; RW.origem = ''; RW.destino = ''; RW.outro = ''; RW.sentido = ''; RW.posOrigem = ''; RW.posDestino = ''; if (RW.o.depAtual && RW.o.modo) RW.conf.modo = v === RW.o.modo ? RW.conf.modo : true; }
       if (k === 'tipo' && RW.o.depAtual && RW.o.tipo && v !== RW.o.tipo) RW.conf.tipo = true;
       if (k === 'outro') RW.posOrigem = RW.posDestino = '';
       if (!semRender) rwRender();
