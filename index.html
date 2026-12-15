@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261214-180000">
+  <meta name="tbx-versao" content="20261215-090000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2529,7 +2529,7 @@
       const EXCLUIR = new Set(['tbx_inv_andamento', 'tbx_chp_resp', 'tbx_chp_sessao', 'tbx_menu_recolhido', 'tbx_lt_desligado', 'tbx_lid_feitas_fechado', 'tbx_nuvem_estado', 'tbx_invchp_tela']);
       // Chaves fora do padrão tbx_ que também precisam ir para a nuvem: dados do módulo Treinamento (treinamentos, colaboradores, RNCs, avaliações, fluxogramas).
       const EXTRAS = new Set(['INV_CHAPA_DB_V3_CLEAN']);
-      const sincronizavel = k => typeof k === 'string' && (k.startsWith('tbx_') || EXTRAS.has(k)) && !EXCLUIR.has(k) && !k.startsWith('tbx_inv_andamento_');
+      const sincronizavel = k => typeof k === 'string' && (k.startsWith('tbx_') || EXTRAS.has(k)) && !EXCLUIR.has(k) && !k.startsWith('tbx_inv_andamento_') && !k.startsWith('tbx_rasc_');   // tbx_rasc_*: rascunhos só deste aparelho
       const ehObj = x => x && typeof x === 'object' && !Array.isArray(x);
 
       function hash(s) {            // identificador curto do texto (para saber se mudou desde o último envio)
@@ -5693,7 +5693,19 @@
 
       const S = { aba: null, draft: null, sel: new Set(), f: { turno: '', status: 'pend', de: '', ate: '', busca: '' }, msg: '' };
       const novoItem = () => ({ id: novoId('it'), posicao: '', antes: null, depois: null, motivo: '' });
-      function draftNovo() { const s = sessao(); S.draft = { turno: turnoDoCadastro(s && s.nome), resultado: '', motivoNF: '', itens: [novoItem()] }; }
+      function draftNovo() { const s = sessao(); S.draft = { turno: turnoDoCadastro(s && s.nome), resultado: '', motivoNF: '', itens: [novoItem()] }; rascGravarJa(); }
+      // RASCUNHO: o que a pessoa vai registrando (posições, motivos, fotos) fica salvo NESTE aparelho a cada mudança.
+      // Se a internet cair, a tela atualizar ou fechar sem querer, ao abrir de novo o checklist volta de onde parou. Não vai para a nuvem.
+      const RKEY = () => { const s = sessao(); return 'tbx_rasc_ppck_' + ((s && s.login) || 'anon'); };
+      const rascVazio = d => !d || (!d.resultado && !String(d.motivoNF || '').trim() && (d.itens || []).every(it => !String(it.posTxt || it.posicao || '').trim() && !it.antes && !it.depois && !String(it.motivo || '').trim()));
+      function rascGravarJa() { try { if (rascVazio(S.draft)) localStorage.removeItem(RKEY()); else localStorage.setItem(RKEY(), JSON.stringify({ em: new Date().toISOString(), draft: S.draft })); } catch (e) { console.warn('rascunho do checklist:', e); } }
+      let rascT = null; const rascSalvar = () => { clearTimeout(rascT); rascT = setTimeout(rascGravarJa, 300); };
+      function rascRestaurar() {
+        try { const v = JSON.parse(localStorage.getItem(RKEY())); if (v && v.draft && Array.isArray(v.draft.itens) && v.draft.itens.length && !rascVazio(v.draft)) { S.draft = v.draft; S.rascDe = v.em; return true; } } catch (e) {}
+        return false;
+      }
+      document.addEventListener('input', e => { if (S.draft && e.target && e.target.closest && e.target.closest('#sec-checklist-pp')) rascSalvar(); }, true);
+      window.addEventListener('pagehide', () => { if (S.draft) rascGravarJa(); });
       const CK_INICIO = '2026-12-12';   // a cobrança diária (feito / não feito) começa neste dia
       const hojeYmd = () => ymd(new Date().toISOString());
       const dataBr = y => y ? y.slice(8, 10) + '/' + y.slice(5, 7) + '/' + y.slice(0, 4) : '';
@@ -5829,7 +5841,7 @@
             <div class="sm:col-span-3"><div class="text-xs font-semibold text-slate-500 mb-1">Turno <span class="text-rose-600">*</span></div><div class="flex flex-wrap gap-2">${turnos}</div></div>
           </div>`;
       function htmlForm() {
-        if (!S.draft) draftNovo();
+        if (!S.draft && !rascRestaurar()) draftNovo();
         const d = S.draft, s = sessao();
         const turnos = TURNOS.map(([t, nome, per]) => `<button type="button" onclick="ppckTurno('${t}')" class="px-4 py-2 rounded-lg text-sm border ${d.turno === t ? 'border-tbx-navy bg-tbx-navy text-white font-bold' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}">${nome} <span class="text-[11px] font-normal opacity-75">(${per})</span></button>`).join('');
         const itens = d.itens.map((it, i) => `
@@ -6207,8 +6219,9 @@
       function render() {
         const sec = $('sec-checklist-pp'); if (!sec) return;
         const adm = ehAdm();
-        if (!S.aba) S.aba = adm ? 'lista' : 'novo';
+        if (!S.aba) S.aba = adm && !localStorage.getItem(RKEY()) ? 'lista' : 'novo';   // tem checklist em andamento: abre nele
         if (!adm) S.aba = 'novo';   // usuário só registra; a lista é do ADM
+        if (S.aba === 'novo' && !S.draft && rascRestaurar()) S.msg = 'Seu checklist em andamento foi recuperado (salvo em ' + new Date(S.rascDe).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '). Continue de onde parou.';
         const pend = adm ? lista().reduce((n, c) => n + (c.itens || []).filter(it => !it.doc).length, 0) : 0, faltas = adm ? window.tbxPpckAvisos().length : 0;
         const aba = (id, txt, ico) => `<button onclick="ppckAba('${id}')" class="px-4 py-2 rounded-lg text-sm font-semibold ${S.aba === id ? 'bg-tbx-navy text-white' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'}"><i class="fa-solid ${ico} mr-1"></i>${txt}</button>`;
         sec.innerHTML = `<div class="space-y-4 max-w-5xl">
@@ -6217,7 +6230,7 @@
           ${S.msg ? `<div class="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 flex items-center justify-between gap-2"><span><i class="fa-solid fa-circle-check mr-1"></i>${esc(S.msg)}</span><button onclick="ppckMsgOk()" class="text-emerald-700 hover:text-emerald-900"><i class="fa-solid fa-xmark"></i></button></div>` : ''}
           ${S.aba === 'novo' ? htmlForm() : S.aba === 'dias' && adm ? htmlDias() : htmlLista(S.aba === 'lista' && adm)}
         </div>`;
-        if (S.aba === 'novo' && S.draft) S.draft.itens.forEach((x, i) => posMarca(i));
+        if (S.aba === 'novo' && S.draft) { S.draft.itens.forEach((x, i) => posMarca(i)); rascSalvar(); }
       }
       window.ppckAba = function (a) { S.aba = a; S.msg = ''; render(); };
       window.ppckMsgOk = function () { S.msg = ''; render(); };
@@ -11131,7 +11144,7 @@
     // outra pessoa, é registrado na tela dela). Fica um registro por dia na nuvem: tbx_log_AAAA-MM-DD.
     (function () {
       const PREF = 'tbx_log_';
-      const IGN = /^(tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento(_.*)?$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_almoxinv_|tbx_isoporinv_|tbx_isopor_cad$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
+      const IGN = /^(tbx_rasc_|tbx_invchp|tbx_ppck|tbx_log_|tbx_nuvem_|tbx_inv_andamento(_.*)?$|tbx_inv_vistos$|tbx_menu|tbx_ss_zoom$|tbx_ind_meses$|tbx_ind_prints$|tbx_div_relatos$|tbx_almoxinv_|tbx_isoporinv_|tbx_isopor_cad$|tbx_limpeza_booking$|tbx_pp_semeado$|tbx_plat_magalu_seed$|tbx_sg_import_teste$|tbx_mural_lidas$|tbx_chp_resp$|tbx_chp_sessao$|tbx_lt_desligado$|tbx_lid_feitas_fechado$|tbx_aba_|tbx_sessao|tbx_trava|nav_)/;
       const NOMES = { tbx_inventarios: 'Inventário', tbx_inventarios_removidos: 'Inventário (excluídos)', tbx_colaboradores: 'Colaboradores', tbx_depositos: 'Depósitos', tbx_setores: 'Setores',
         tbx_transportadoras: 'Transportadoras', tbx_produtos_historico: 'Cadastro de Produtos', tbx_segregados: 'Segregados', tbx_avarias: 'Avarias', tbx_admat: 'ADM.AT', tbx_movimentos: 'Controle de Inventário',
         tbx_movements: 'Movimentações', tbx_ajustes_saldo: 'Ajuste de saldo', tbx_inventory: 'Estoque', tbx_pp_contagens: 'Porta-palete', tbx_pp_sistema: 'Porta-palete (dados do sistema)', tbx_mural: 'Mural',
@@ -15153,7 +15166,15 @@
       const log = (a, d) => { try { tbxLog(MOD, a, d); } catch (e) {} };
 
       const S = { aba: 'novo', filtro: 'aberto', draft: null, msg: '', enviando: false };
-      const draftNovo = () => { S.draft = { tipo: '', sku: '', qtd: '', nfd: '', info: '', fotos: [] }; };
+      // rascunho do report fica salvo só neste aparelho (tbx_rasc_*: não sobe para a nuvem): internet caiu / tela atualizou → volta de onde parou
+      const RKEY = () => 'tbx_rasc_rma_' + (eu().login || 'anon');
+      const rascVazio = d => !d || (!d.tipo && !String(d.sku).trim() && !String(d.qtd).trim() && !String(d.nfd).trim() && !String(d.info).trim() && !(d.fotos || []).length);
+      const rascGravar = () => { try { if (rascVazio(S.draft)) localStorage.removeItem(RKEY()); else localStorage.setItem(RKEY(), JSON.stringify(S.draft)); } catch (e) {} };
+      let rascT = null; const rascSalvar = () => { clearTimeout(rascT); rascT = setTimeout(rascGravar, 300); };
+      const draftNovo = () => {
+        try { const v = JSON.parse(localStorage.getItem(RKEY())); if (v && !rascVazio(v) && Array.isArray(v.fotos)) { S.draft = v; S.msg = 'Seu report em andamento foi recuperado. Continue de onde parou.'; return; } } catch (e) {}
+        S.draft = { tipo: '', sku: '', qtd: '', nfd: '', info: '', fotos: [] };
+      };
 
       // ---------- fotos: reduz para no máx. 1280 px ----------
       function carregarImg(src) { return new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = src; }); }
@@ -15179,7 +15200,7 @@
         const o = document.createElement('div'); o.className = 'fixed inset-0 z-[300] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out';
         o.onclick = () => o.remove(); o.innerHTML = `<img src="${src}" class="max-w-full max-h-full rounded-lg">`; document.body.appendChild(o);
       };
-      window.rmaCampo = function (k, v) { if (S.draft) S.draft[k] = v; if (k === 'tipo') render(); };
+      window.rmaCampo = function (k, v) { if (S.draft) S.draft[k] = v; rascSalvar(); if (k === 'tipo') render(); };
 
       window.rmaEnviar = function () {
         if (S.enviando) return;
@@ -15199,7 +15220,7 @@
             nfd: d.nfd.trim(), info: d.info.trim(), nFotos: d.fotos.length, rnc: null, resposta: null, eventos: [{ t: 'enviado', em: agora, por: q0.nome, obs: '' }] };
           l.push(r); gravar(l);
           log('Enviou report', `${numTxt(r)} · ${TIPOS[r.tipo]} · ${r.sku} · ${r.qtd} un. · NFD ${r.nfd}`);
-          draftNovo(); S.msg = `${numTxt(r)} enviado (${dh(agora)}). Acompanhe em "Histórico".`;
+          S.draft = null; try { localStorage.removeItem(RKEY()); } catch (e) {} draftNovo(); S.msg = `${numTxt(r)} enviado (${dh(agora)}). Acompanhe em "Histórico".`;
         } catch (e) { console.error(e); alert('Não foi possível enviar: ' + (e && e.message || e)); }
         S.enviando = false; render(); window.scrollTo(0, 0);
       };
@@ -15335,7 +15356,9 @@
         const ab = (a, t) => `<button onclick="rmaAba('${a}')" class="px-4 py-2 rounded-lg text-sm font-semibold ${S.aba === a ? 'bg-tbx-navy text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'}">${t}</button>`;
         sec.innerHTML = `<div class="flex flex-wrap gap-2 mb-4">${ab('novo', '<i class="fa-solid fa-plus mr-1"></i>Novo report')}${ab('hist', `<i class="fa-solid fa-clock-rotate-left mr-1"></i>Histórico${aberto ? ` <span class="ml-1 px-1.5 rounded-full bg-amber-400 text-slate-900 text-xs">${aberto}</span>` : ''}`)}</div>
           ${S.aba === 'novo' ? telaNovo() : telaHist()}`;
+        if (S.aba === 'novo') rascSalvar();
       }
+      window.addEventListener('pagehide', () => { if (S.draft) rascGravar(); });
       window.rmaRender = render;
       window.rmaAbrirTela = function () { if (!S.draft) draftNovo(); render(); };
       try { if (window.TBXArmazem && TBXArmazem.observar) TBXArmazem.observar(k => { if (k === KEY || String(k).startsWith('tbx_rma_f_')) { clearTimeout(window.__rmaT); window.__rmaT = setTimeout(() => { if (S.aba === 'hist') render(); }, 400); } }); } catch (e) {}
