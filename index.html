@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261216-160000">
+  <meta name="tbx-versao" content="20261217-140000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -987,7 +987,7 @@
             <div id="deposito-dados-wrap" class="hidden">
               <div class="flex items-start gap-2 bg-blue-50 border border-blue-100 text-blue-800 text-xs rounded-lg px-3 py-2.5 mb-4">
                 <i class="fa-solid fa-circle-info mt-0.5"></i>
-                <span id="deposito-arquivo-info">Dados do arquivo do sistema: apenas <strong>Produto</strong> e <strong>Disponível</strong> foram usados.</span>
+                <span id="deposito-arquivo-info">Dados do arquivo do sistema: apenas <strong>Código</strong> e <strong>Disponível</strong> foram usados.</span>
               </div>
 
               <div class="overflow-x-auto border border-blue-100 rounded-lg">
@@ -8459,28 +8459,47 @@
       let hIdx = -1, pIdx = -1, dIdx = -1;
       for (let r = 0; r < Math.min(linhas.length, 20) && hIdx < 0; r++) {
         const h = linhas[r].map(normalizeHeader);
-        const p = h.findIndex(x => x === 'produto'), d = h.findIndex(x => x === 'disponivel');
+        // modelo novo do sistema: Código · Descrição · Unidade · Lote · Série · Saldo físico · Bloqueado · Disponível · Em auditoria · Último movimento
+        // (modelo antigo: Produto · Disponível) — os dois funcionam
+        let p = h.findIndex(x => x === 'produto'); if (p < 0) p = h.findIndex(x => x === 'codigo');
+        const d = h.findIndex(x => x === 'disponivel');
         if (p >= 0 && d >= 0) { hIdx = r; pIdx = p; dIdx = d; }
       }
       if (hIdx < 0) {
         const amostra = (linhas[0] || []).map(c => String(c).trim()).filter(Boolean).slice(0, 10).join(' | ') || '(vazio)';
-        alert('O arquivo "' + arq.name + '" não tem as colunas Produto e Disponível, então nada foi carregado.\n\nCabeçalho encontrado:\n' + amostra + '\n\nExporte do sistema a tabela de estoque do depósito (com Produto e Disponível) e tente de novo.');
+        alert('O arquivo "' + arq.name + '" não tem as colunas Código e Disponível, então nada foi carregado.\n\nCabeçalho encontrado:\n' + amostra + '\n\nExporte do sistema o relatório de estoque do depósito (com Código e Disponível) e tente de novo.');
         return;
       }
-      const todas = linhas.slice(hIdx + 1).map(r => ({ id: '', locacao: '', produto: String(r[pIdx] == null ? '' : r[pIdx]).trim(), disponivel: String(r[dIdx] == null ? '' : r[dIdx]).trim(), bloqueado: '', emAuditoria: '', naoContado: false }));
+      // rodapé do modelo novo: "Booking · Gerado em 17/12/2026, 10:22:40 · 116 produtos" (não é produto; traz o nome do depósito)
+      let depArquivo = '';
+      const corpo = linhas.slice(hIdx + 1).filter(r => {
+        const txt = r.map(c => String(c == null ? '' : c)).join(' ').trim();
+        const m = !String(r[pIdx] == null ? '' : r[pIdx]).trim() && txt.match(/^(.+?)\s*·\s*Gerado em/i);
+        if (m) { depArquivo = m[1].trim(); return false; }
+        return true;
+      });
+      const todas = corpo.map(r => ({ id: '', locacao: '', produto: String(r[pIdx] == null ? '' : r[pIdx]).trim(), disponivel: String(r[dIdx] == null ? '' : r[dIdx]).trim(), bloqueado: '', emAuditoria: '', naoContado: false }));
       const validas = todas.filter(r => r.produto !== '');
       if (!validas.length) { alert('O arquivo "' + arq.name + '" não tem nenhum produto.'); return; }
+      // o arquivo diz de qual depósito é: confere com o depósito escolhido
+      if (depArquivo && selectedDeposito) {
+        const a = dpNorm(depArquivo), n = dpNorm(selectedDeposito.nome), c = dpNorm(selectedDeposito.codigo);
+        if (!(a === n || (c && a === c) || (n && (a.includes(n) || n.includes(a))))) {
+          if (!confirm(`Atenção: este arquivo é do depósito "${depArquivo}", mas você está inventariando "${selectedDeposito.nome}".\n\nUsar este arquivo mesmo assim?`)) return;
+        }
+      }
       // mesmo conjunto de dados do último inventário deste depósito?
       const ult = selectedDeposito ? sisUltimoInventarioDeposito(selectedDeposito) : null;
       if (ult && ult.dadosSistema.length && sisAssinatura(ult.dadosSistema) === sisAssinatura(validas)) {
         const quando = ult.dataFinal ? new Date(ult.dataFinal).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
         if (!confirm(`Esses dados são os mesmos do último inventário${quando ? ' (' + quando + ')' : ''}.\n\nDeseja seguir mesmo assim?`)) return;
       }
-      if (validas.length < todas.length) alert(`${todas.length - validas.length} linha(s) sem Produto foram ignoradas.`);
+      { const ign = todas.filter(r => !r.produto && r.disponivel !== '').length;   // linhas em branco / título do relatório não contam
+        if (ign) alert(`${ign} linha(s) sem Código foram ignoradas.`); }
       sistemaData = validas; sisArquivoNome = arq.name || '';
       renderSistemaTable();
       const info = document.getElementById('deposito-arquivo-info');
-      if (info) info.innerHTML = `Arquivo <strong>${escHtml(sisArquivoNome)}</strong> — ${validas.length} produto(s). Apenas <strong>Produto</strong> e <strong>Disponível</strong> foram usados.`;
+      if (info) info.innerHTML = `Arquivo <strong>${escHtml(sisArquivoNome)}</strong> — ${validas.length} produto(s)${depArquivo ? ' do depósito <strong>' + escHtml(depArquivo) + '</strong>' : ''}. Apenas <strong>Código</strong> e <strong>Disponível</strong> foram usados.`;
     }
 
     // CONTROLE DE INVENTÁRIO (novo): Validação / Saldo / Entrada Manual.
