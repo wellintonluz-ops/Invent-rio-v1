@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261217-140000">
+  <meta name="tbx-versao" content="20261218-110500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -8687,6 +8687,7 @@
       const conf = (k, txt) => inv && (k === 'modo' ? o.modo : k === 'tipo' ? o.tipo : o.sku) ? `<label class="mt-2 inline-flex items-center gap-2 text-xs font-bold ${RW.conf[k] ? 'text-emerald-700' : 'text-rose-600'}"><input type="checkbox" ${RW.conf[k] ? 'checked' : ''} onchange="rwSet('conf.${k}', this.checked)" class="w-4 h-4"> ${txt}</label>` : '';
       const opt = (sel, excl) => `<option value="">Escolha o depósito…</option>` + deps.filter(d => !excl.includes(d.codigo)).map(d => `<option value="${escHtml(d.codigo)}" ${sel === d.codigo ? 'selected' : ''}>${escHtml(d.nome)} (${escHtml(d.codigo)})</option>`).join('');
       // Depósito: pode DIGITAR para procurar, mas só vale um depósito da lista
+      const exclNaoPP = c => { if (!c) return []; const d = deps.find(x => x.codigo === c); return d && d.pp ? [] : [c]; };   // porta-palete pode ir de posição para posição
       const rotDep = d => d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '');
       const escolha = (campo, sel, excl) => { const id = 'rw-dl-' + campo, lst = deps.filter(d => !excl.includes(d.codigo)), atual = deps.find(d => d.codigo === sel);
         return `<input list="${id}" value="${escHtml(atual ? rotDep(atual) : (RW.digitado && RW.digitado[campo]) || '')}" placeholder="Digite ou escolha o depósito…" oninput="rwDepDigitar('${campo}', this, false)" onchange="rwDepDigitar('${campo}', this, true)" onfocus="this.select()" autocomplete="off" class="mt-1 w-full border ${RW.digitado && RW.digitado[campo] && !atual ? 'border-rose-400' : 'border-slate-300'} rounded-lg px-3 py-2 text-sm bg-white">
@@ -8705,8 +8706,8 @@
           <div class="flex flex-wrap gap-2 mt-1">${[['saiu', `saiu de ${o.depAtual.nome}`], ['chegou', `chegou em ${o.depAtual.nome}`]].map(([k, t]) => `<button type="button" onclick="rwSet('sentido', '${k}')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold ${RW.sentido === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'}">${escHtml(t)}</button>`).join('')}</div>
           ${RW.sentido ? `<label class="block mt-3 text-xs font-bold text-slate-600">${RW.sentido === 'saiu' ? 'Para qual depósito foi' : 'De qual depósito veio'} *${escolha('outro', RW.outro, [o.depAtual.codigo])}</label>${posBox('outro', deps.find(d => d.codigo === RW.outro))}` : ''}`
           : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu *</p>${escolha('origem', RW.origem, RW.destino ? [RW.destino] : [])}${posBox('origem', L.origem)}</div>
-            <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi *</p>${escolha('destino', RW.destino, RW.origem ? [RW.origem] : [])}${posBox('destino', L.destino)}</div></div>`;
+            <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu *</p>${escolha('origem', RW.origem, exclNaoPP(RW.destino))}${posBox('origem', L.origem)}</div>
+            <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi *</p>${escolha('destino', RW.destino, exclNaoPP(RW.origem))}${posBox('destino', L.destino)}</div></div>`;
       }
       const passo = n => `<span class="inline-flex w-6 h-6 rounded-full bg-tbx-navy text-white text-xs font-black items-center justify-center mr-2">${n}</span>`;
       m.innerHTML = `<div class="${RW.alvo ? 'bg-white rounded-xl border border-blue-100 shadow-sm w-full flex flex-col' : 'bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[94vh] flex flex-col'}">
@@ -8754,12 +8755,16 @@
       const L = rwLados();
       if (!L.origem) return err('Escolha de onde o produto saiu.');
       if (!L.destino) return err('Escolha para onde o produto foi.');
-      if (L.origem.codigo === L.destino.codigo) return err('De onde saiu e para onde foi não podem ser o mesmo depósito.');
       const pos = (d, p) => { if (!d.pp) return { ok: true, val: { nome: d.nome, codigo: d.codigo } }; const v = String(p || '').trim().toUpperCase(); return relPosLista().has(v) ? { ok: true, val: { nome: d.nome, codigo: d.codigo, posicao: v } } : { ok: false }; };
       const po = pos(L.origem, RW.modo === 'naomexi' && o.depAtual ? (RW.sentido === 'chegou' ? RW.posOrigem || RW.posDestino : '') : RW.posOrigem);
       const pd = pos(L.destino, RW.modo === 'naomexi' && o.depAtual ? (RW.sentido === 'saiu' ? RW.posDestino || RW.posOrigem : '') : RW.posDestino);
       if (o.depAtual && o.posicao) { if (L.origem.codigo === o.depAtual.codigo) po.val.posicao = o.posicao; if (L.destino.codigo === o.depAtual.codigo) pd.val.posicao = o.posicao; po.ok = true; pd.ok = true; }
       if (!po.ok || !pd.ok) return err('Escolha a posição do porta-palete na lista (ex.: PP01.05.06.A).');
+      // mesmo depósito só vale no PORTA-PALETE, de uma posição para OUTRA (ex.: PP07.20.02.B → PP07.06.03.A)
+      if (L.origem.codigo === L.destino.codigo) {
+        if (!L.origem.pp) return err('De onde saiu e para onde foi não podem ser o mesmo depósito.');
+        if (po.val.posicao === pd.val.posicao) return err('No porta-palete, a posição de onde saiu e a de para onde foi precisam ser diferentes.');
+      }
       const sku = String(RW.sku || '').trim().toUpperCase(), qtd = Number(String(RW.qtd).replace(',', '.'));
       if (!sku) return err('Informe o produto (SKU).');
       if (!(qtd > 0)) return err('Informe a quantidade (maior que zero).');
