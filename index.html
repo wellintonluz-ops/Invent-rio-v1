@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261218-120000">
+  <meta name="tbx-versao" content="20261218-121500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -8744,9 +8744,9 @@
       // navegação entre as divergências (inventário)
       const nav = sq ? (() => {
         const prontas = sq.res.filter(Boolean).length;
-        return `<div class="flex items-center justify-between gap-2 mt-3"><p class="text-xs font-bold text-slate-500">Toque num produto para ir até ele</p><span class="px-2 py-1 rounded-full text-xs font-bold ${prontas === sq.itens.length ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${prontas} de ${sq.itens.length} prontas</span></div>
+        return `<div class="flex items-center justify-between gap-2 mt-3"><p class="text-xs font-bold text-slate-500">Verde com cadeado = já salva (não muda mais). Toque numa pendente para ir até ela.</p><span class="px-2 py-1 rounded-full text-xs font-bold ${prontas === sq.itens.length ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${prontas} de ${sq.itens.length} prontas</span></div>
           <div class="flex flex-wrap gap-2 mt-2">${sq.itens.map((it, i) => { const at = i === sq.i, fe = !!sq.res[i];
-            return `<button type="button" onclick="rwSeqIr(${i})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold font-mono border-2 ${at ? 'border-tbx-navy' : 'border-transparent'} ${fe ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}"><i class="fa-${fe ? 'solid fa-circle-check' : 'regular fa-circle'} mr-1"></i>${escHtml(it.sku)}</button>`; }).join('')}</div>`; })() : '';
+            return `<button type="button" ${fe ? 'disabled title="Já salva: não dá para voltar"' : `onclick="rwSeqIr(${i})"`} class="px-2.5 py-1.5 rounded-lg text-xs font-bold font-mono border-2 ${at ? 'border-tbx-navy' : 'border-transparent'} ${fe ? 'bg-emerald-100 text-emerald-800 cursor-default' : 'bg-slate-100 text-slate-600'}"><i class="fa-solid ${fe ? 'fa-lock' : 'fa-circle-dot'} mr-1"></i>${escHtml(it.sku)}</button>`; }).join('')}</div>`; })() : '';
       const ultima = sq ? sq.itens.every((x, i) => i === sq.i || sq.res[i]) : true;
       m.innerHTML = `<div class="${RW.alvo ? 'bg-white rounded-xl border border-blue-100 shadow-sm w-full flex flex-col' : 'bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[94vh] flex flex-col'}">
         <div class="p-5 border-b border-slate-200"><div class="flex items-start gap-2"><p class="flex-1 text-base font-bold text-slate-800"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i>${escHtml(sq ? 'Relatar divergências do inventário' + (o.depAtual ? ' de ' + o.depAtual.nome : '') : (o.titulo || 'Relatar divergência'))}</p>${!sq && o.passo ? `<span class="px-2 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold whitespace-nowrap">${escHtml(o.passo)}</span>` : ''}</div>
@@ -8768,7 +8768,6 @@
         <div class="p-4 border-t border-slate-200 flex flex-wrap items-center gap-2">
           <button onclick="rwCancelar()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">${o.cancelarTxt || 'Cancelar'}</button>
           <span class="flex-1"></span>
-          ${sq && sq.i > 0 ? `<button onclick="rwSeqIr(${sq.i - 1})" class="px-4 py-2 rounded-lg text-sm font-bold border border-slate-300 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-arrow-left mr-1"></i>Anterior</button>` : ''}
           <button onclick="rwSalvar()" class="px-5 py-2 rounded-lg text-sm font-bold bg-tbx-red hover:bg-rose-700 text-white">${sq ? (ultima ? '<i class="fa-solid fa-paper-plane mr-1"></i>Salvar e enviar' : 'Salvar e ir para a próxima<i class="fa-solid fa-arrow-right ml-1"></i>') : '<i class="fa-solid fa-check mr-1"></i>' + (o.salvarTxt || 'Salvar relato')}</button></div></div>`;
     }
     function rwSet(k, v, semRender) {
@@ -8780,7 +8779,10 @@
       if (k === 'outro') RW.posOrigem = RW.posDestino = '';
       if (!semRender) rwRender();
     }
-    function rwCancelar() { const cb = RW && RW.pronto; rwFechar(); if (cb) cb(null); }
+    function rwCancelar() {
+      if (RW_SEQ && RW && !RW.alvo && RW_SEQ.res.some(Boolean) && !confirm('Voltar ao inventário?\n\nOs relatos já salvos destas divergências serão DESCARTADOS e, ao enviar de novo, você terá que preencher todos outra vez.')) return;
+      const cb = RW && RW.pronto; rwFechar(); if (cb) cb(null);
+    }
     // Confere tudo; { erro } ou { res }. Mesmas regras de antes.
     function rwValidar() {
       const o = RW.o, err = t => ({ erro: t });
@@ -8813,6 +8815,9 @@
       if (!RW) return;
       const v = rwValidar();
       if (v.erro) { const e = document.getElementById('rw-erro'); if (e) e.innerText = v.erro; return; }
+      // TRAVA: depois de salvo não dá para voltar nem editar — confirma antes
+      const resumo = rwResumoFrase(v.res).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&');
+      if (!confirm(`Confira antes de salvar:\n\n${resumo}\n\nDepois de salvar você NÃO poderá voltar nem editar este relato.\n\nDeseja realmente salvar?`)) return;
       if (RW_SEQ && !RW.alvo) RW_SEQ.ultimo = rwEstado();
       const cb = RW.pronto; rwFechar();
       if (cb) cb(v.res);
@@ -8824,7 +8829,6 @@
     function rwSeqGuardar() {   // guarda o que está na tela da divergência atual (pronta ou não)
       const sq = RW_SEQ; if (!sq || !RW) return;
       sq.estados[sq.i] = rwEstado();
-      const v = rwValidar(); sq.res[sq.i] = v.res ? Object.assign({ chave: sq.itens[sq.i].chave || sq.itens[sq.i].sku, em: new Date().toISOString() }, v.res) : null;
     }
     function rwSeqAbrir(i) {
       const sq = RW_SEQ; sq.i = i; const it = sq.itens[i];
@@ -8838,7 +8842,7 @@
         rwSeqAbrir(prox >= 0 ? prox : falta);
       });
     }
-    window.rwSeqIr = function (i) { const sq = RW_SEQ; if (!sq || !RW || i === sq.i || i < 0 || i >= sq.itens.length) return; rwSeqGuardar(); rwSeqAbrir(i); };
+    window.rwSeqIr = function (i) { const sq = RW_SEQ; if (!sq || !RW || i === sq.i || i < 0 || i >= sq.itens.length || sq.res[i]) return; rwSeqGuardar(); rwSeqAbrir(i); };   // salva = travada
     function relatoSequencia(itens, base, fim) {
       RW_SEQ = { itens, base, fim, res: itens.map(() => null), estados: itens.map(() => null), i: 0 };
       rwSeqAbrir(0);
