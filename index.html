@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261218-110500">
+  <meta name="tbx-versao" content="20261218-120000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -8048,8 +8048,8 @@
       if (!linhas.length) return finalizarComDivergenciaReal();
       const dep = inventarioAtual.deposito || {};
       const itens = linhas.map(l => { const f = l.fisico == null ? 0 : l.fisico, si = l.sistema == null ? 0 : l.sistema, d = f - si;
-        return { chave: l.sku, sku: l.sku, qtd: Math.abs(d), tipo: d > 0 ? 'fisico' : 'sistema', modo: 'colocacao', titulo: `Relatar divergência: ${l.sku}`,
-          sub: `Inventário de <b>${escHtml(dep.nome || '')}</b> · físico <b>${f}</b> × sistema <b>${si}</b> (${d > 0 ? 'sobra física' : 'sobra sistema'} de ${Math.abs(d)}). Confira o que veio preenchido e marque "Confirmo".` }; });
+        return { chave: l.sku, sku: l.sku, qtd: Math.abs(d), tipo: d > 0 ? 'fisico' : 'sistema', modo: 'colocacao', titulo: `Relatar divergência: ${l.sku}`, info: { fisico: f, sistema: si },
+          sub: 'Confira o que veio preenchido e confirme cada etapa. O inventário só é enviado quando todas as divergências estiverem prontas (verdes).' }; });
       relatoSequencia(itens, { depAtual: { nome: dep.nome, codigo: dep.codigo }, cancelarTxt: 'Voltar ao inventário', salvarTxt: 'Salvar e seguir' }, out => {
         if (!out) return;
         const eu = relQuem();
@@ -8650,6 +8650,7 @@
       const inv = !!o.depAtual;
       RW = { o, pronto, modo: o.modo || '', tipo: o.tipo || '', sku: o.sku || '', qtd: o.qtd != null ? o.qtd : '', texto: '', outro: '', sentido: '', origem: '', destino: '', posOrigem: '', posDestino: '',
         conf: { modo: !inv || !o.modo, tipo: !inv || !o.tipo, item: !inv || !o.sku } };
+      if (o.estado) Object.assign(RW, JSON.parse(JSON.stringify(o.estado)));   // voltando a uma divergência já mexida (sequência)
       RW.alvo = o.alvo || '';
       if (!RW.alvo) { let m = document.getElementById('rw-modal');
         if (!m) { m = document.createElement('div'); m.id = 'rw-modal'; m.className = 'fixed inset-0 z-[95] bg-slate-900/60 flex items-center justify-center p-3'; document.body.appendChild(m); }
@@ -8681,24 +8682,37 @@
       RW.digitado[campo] = v;
       if (RW[campo]) { if (final) depois(() => rwSet(campo, '')); else rwSet(campo, '', true); } else if (final) depois(rwRender);
     };
+    const rwDepTxt = d => d ? d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '') : '—';
+    // Resumo em uma frase (aparece quando está tudo certo, para a pessoa conferir antes de salvar)
+    function rwResumoFrase(r) {
+      const q = `<b>${r.qtd} un.</b> de <b class="font-mono">${escHtml(r.sku)}</b>`, tp = r.tipo === 'sistema' ? 'SISTEMA' : 'FÍSICO';
+      const lado = x => escHtml(rwDepTxt(x)) + (x.posicao ? ' · ' + escHtml(x.posicao) : '');
+      if (r.modo === 'colocacao') return `Você <b>COLOCOU</b> ${q} no <b>${tp}</b> do INV.AT, vindo de <b>${lado(r.origem)}</b>.`;
+      if (r.modo === 'retirada') return `Você <b>RETIROU</b> ${q} do <b>${tp}</b> do INV.AT, indo para <b>${lado(r.destino)}</b>.`;
+      return `Você <b>NÃO mexeu no INV.AT</b>: ${q} (${tp.toLowerCase()}) saiu de <b>${lado(r.origem)}</b> e foi para <b>${lado(r.destino)}</b>.`;
+    }
     function rwRender() {
       const m = rwCaixa(); if (!m || !RW) return;
-      const o = RW.o, inv = !!o.depAtual, L = rwLados(), deps = rwDeps();
-      const conf = (k, txt) => inv && (k === 'modo' ? o.modo : k === 'tipo' ? o.tipo : o.sku) ? `<label class="mt-2 inline-flex items-center gap-2 text-xs font-bold ${RW.conf[k] ? 'text-emerald-700' : 'text-rose-600'}"><input type="checkbox" ${RW.conf[k] ? 'checked' : ''} onchange="rwSet('conf.${k}', this.checked)" class="w-4 h-4"> ${txt}</label>` : '';
-      const opt = (sel, excl) => `<option value="">Escolha o depósito…</option>` + deps.filter(d => !excl.includes(d.codigo)).map(d => `<option value="${escHtml(d.codigo)}" ${sel === d.codigo ? 'selected' : ''}>${escHtml(d.nome)} (${escHtml(d.codigo)})</option>`).join('');
+      const o = RW.o, inv = !!o.depAtual, L = rwLados(), deps = rwDeps(), sq = RW_SEQ && !RW.alvo ? RW_SEQ : null;
+      const temConf = k => inv && (k === 'modo' ? o.modo : k === 'tipo' ? o.tipo : o.sku);
+      // "Confirmo" agora é um botão grande: pontilhado vermelho = falta confirmar; verde = confirmado
+      const conf = k => temConf(k) ? `<button type="button" onclick="rwSet('conf.${k}', ${!RW.conf[k]})" class="mt-3 w-full rounded-lg py-2.5 text-sm font-bold ${RW.conf[k] ? 'border-2 border-emerald-500 bg-white text-emerald-700' : 'border-2 border-dashed border-rose-400 bg-rose-50/40 text-rose-600 hover:bg-rose-50'}">${RW.conf[k] ? '<i class="fa-solid fa-check mr-1"></i>Confirmado' : '<i class="fa-regular fa-hand-pointer mr-1"></i>Toque aqui para confirmar que é isso mesmo'}</button>` : '';
       // Depósito: pode DIGITAR para procurar, mas só vale um depósito da lista
       const exclNaoPP = c => { if (!c) return []; const d = deps.find(x => x.codigo === c); return d && d.pp ? [] : [c]; };   // porta-palete pode ir de posição para posição
-      const rotDep = d => d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '');
+      const rotDep = rwDepTxt;
       const escolha = (campo, sel, excl) => { const id = 'rw-dl-' + campo, lst = deps.filter(d => !excl.includes(d.codigo)), atual = deps.find(d => d.codigo === sel);
         return `<input list="${id}" value="${escHtml(atual ? rotDep(atual) : (RW.digitado && RW.digitado[campo]) || '')}" placeholder="Digite ou escolha o depósito…" oninput="rwDepDigitar('${campo}', this, false)" onchange="rwDepDigitar('${campo}', this, true)" onfocus="this.select()" autocomplete="off" class="mt-1 w-full border ${RW.digitado && RW.digitado[campo] && !atual ? 'border-rose-400' : 'border-slate-300'} rounded-lg px-3 py-2 text-sm bg-white">
           <datalist id="${id}">${lst.map(d => `<option value="${escHtml(rotDep(d))}"></option>`).join('')}</datalist>
           ${RW.digitado && RW.digitado[campo] && !atual ? '<p class="text-[11px] font-semibold text-rose-600 mt-1">Escolha um depósito da lista.</p>' : ''}`; };
-      const fixo = d => `<div class="mt-1 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-sm font-semibold text-slate-700"><i class="fa-solid fa-lock text-slate-400 mr-1"></i>${escHtml(d ? (d.nome + (d.codigo && d.nome.indexOf(d.codigo) < 0 ? ' (' + d.codigo + ')' : '')) : '—')}</div>`;
-      const posBox = (lado, d) => d && d.pp ? `<label class="block mt-2 text-xs font-bold text-slate-600">Posição no porta-palete *<input list="rw-pos-lista" value="${escHtml(RW[lado === 'origem' ? 'posOrigem' : 'posDestino'])}" oninput="this.value = this.value.toUpperCase(); rwSet('${lado === 'origem' ? 'posOrigem' : 'posDestino'}', this.value, true)" placeholder="Ex.: PP01.05.06.A" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></label>` : '';
+      const pilula = d => `<span class="inline-flex items-center px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm font-semibold text-slate-700"><i class="fa-solid fa-lock text-slate-400 mr-1.5 text-xs"></i>${escHtml(rotDep(d))}${d && d.posicao ? ' · ' + escHtml(d.posicao) : ''}</span>`;
+      const fixo = d => `<div class="mt-1">${pilula(d)}</div>`;
+      const posBox = (lado, d) => d && d.pp ? `<label class="block mt-2 text-xs font-bold text-slate-600">Posição no porta-palete *<input list="rw-pos-lista" value="${escHtml(RW[lado === 'origem' ? 'posOrigem' : 'posDestino'])}" oninput="this.value = this.value.toUpperCase(); rwSet('${lado === 'origem' ? 'posOrigem' : 'posDestino'}', this.value, true)" onchange="rwRender()" placeholder="Ex.: PP01.05.06.A" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></label>` : '';
       let lados = '';
       if (RW.modo === 'retirada' || RW.modo === 'colocacao') {
         const ladoLivre = L.fixo === 'origem' ? 'destino' : L.fixo === 'destino' ? 'origem' : '';
-        lados = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        lados = L.fixo === 'ambos'
+          ? `<div class="flex flex-wrap items-center gap-2">${pilula(Object.assign({}, L.origem, o.posicao && L.origem === o.depAtual ? { posicao: o.posicao } : {}))}<i class="fa-solid fa-arrow-right text-slate-400"></i>${pilula(Object.assign({}, L.destino, o.posicao && L.destino === o.depAtual ? { posicao: o.posicao } : {}))}</div>`
+          : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu</p>${ladoLivre === 'origem' ? `${escolha('origem', RW.origem, [])}${posBox('origem', L.origem)}` : fixo(L.origem)}</div>
           <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi</p>${ladoLivre === 'destino' ? `${escolha('destino', RW.destino, [])}${posBox('destino', L.destino)}` : fixo(L.destino)}</div></div>`;
       } else if (RW.modo === 'naomexi') {
@@ -8709,32 +8723,53 @@
             <div><p class="text-xs font-bold text-slate-600">De onde o produto saiu *</p>${escolha('origem', RW.origem, exclNaoPP(RW.destino))}${posBox('origem', L.origem)}</div>
             <div><p class="text-xs font-bold text-slate-600">Para onde o produto foi *</p>${escolha('destino', RW.destino, exclNaoPP(RW.origem))}${posBox('destino', L.destino)}</div></div>`;
       }
-      const passo = n => `<span class="inline-flex w-6 h-6 rounded-full bg-tbx-navy text-white text-xs font-black items-center justify-center mr-2">${n}</span>`;
+      // etapa pronta = fica verde com ✓
+      const v = rwValidar(true), qtdN = Number(String(RW.qtd).replace(',', '.'));
+      const ok = {
+        1: !!RW.modo && RW.conf.modo, 2: !!RW.tipo && RW.conf.tipo,
+        3: !!(L.origem && L.destino) && !(v.erro && /posição|mesmo depósito|diferentes/i.test(v.erro)),
+        4: !!String(RW.sku || '').trim() && qtdN > 0 && RW.conf.item,
+        5: !o.textoObrigatorio || String(RW.texto || '').trim().length >= 10
+      };
+      const etapa = (n, titulo, corpo, extra) => `<div class="rounded-xl border-2 p-4 ${ok[n] ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'}">
+          <div class="flex items-center gap-2"><span class="inline-flex w-7 h-7 shrink-0 rounded-full text-xs font-black items-center justify-center ${ok[n] ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}">${ok[n] ? '<i class="fa-solid fa-check"></i>' : n}</span><p class="text-sm font-bold text-slate-800 flex-1">${titulo}</p>${extra || ''}</div>
+          <div class="mt-3">${corpo}</div></div>`;
+      // cabeçalho: produto em destaque + números do inventário
+      const inf = o.info || {}, dif = inf.fisico != null && inf.sistema != null ? inf.fisico - inf.sistema : null;
+      const card = (rot, val, cor) => `<div class="rounded-lg px-3 py-2 ${cor}"><p class="text-[11px] font-bold uppercase opacity-70">${rot}</p><p class="text-xl font-black leading-tight">${val}</p></div>`;
+      const topo = (o.skuFixo && RW.sku) ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+          <div class="col-span-2 sm:col-span-1 rounded-lg px-3 py-2 bg-blue-50 text-tbx-navy"><p class="text-[11px] font-bold uppercase opacity-70">Produto${o.posicao ? ' · ' + escHtml(o.posicao) : ''}</p><p class="text-2xl font-black font-mono leading-tight break-all">${escHtml(RW.sku)}</p></div>
+          ${inf.fisico != null ? card('Físico', inf.fisico, 'bg-slate-100 text-slate-800') : ''}${inf.sistema != null ? card('Sistema', inf.sistema, 'bg-slate-100 text-slate-800') : ''}
+          ${dif != null ? card('Diferença', `${Math.abs(dif)} <span class="text-xs font-bold">${dif > 0 ? 'sobra física' : dif < 0 ? 'sobra sistema' : ''}</span>`, 'bg-amber-100 text-amber-900') : ''}</div>` : '';
+      // navegação entre as divergências (inventário)
+      const nav = sq ? (() => {
+        const prontas = sq.res.filter(Boolean).length;
+        return `<div class="flex items-center justify-between gap-2 mt-3"><p class="text-xs font-bold text-slate-500">Toque num produto para ir até ele</p><span class="px-2 py-1 rounded-full text-xs font-bold ${prontas === sq.itens.length ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${prontas} de ${sq.itens.length} prontas</span></div>
+          <div class="flex flex-wrap gap-2 mt-2">${sq.itens.map((it, i) => { const at = i === sq.i, fe = !!sq.res[i];
+            return `<button type="button" onclick="rwSeqIr(${i})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold font-mono border-2 ${at ? 'border-tbx-navy' : 'border-transparent'} ${fe ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}"><i class="fa-${fe ? 'solid fa-circle-check' : 'regular fa-circle'} mr-1"></i>${escHtml(it.sku)}</button>`; }).join('')}</div>`; })() : '';
+      const ultima = sq ? sq.itens.every((x, i) => i === sq.i || sq.res[i]) : true;
       m.innerHTML = `<div class="${RW.alvo ? 'bg-white rounded-xl border border-blue-100 shadow-sm w-full flex flex-col' : 'bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[94vh] flex flex-col'}">
-        <div class="p-5 border-b border-slate-200"><div class="flex items-start gap-2"><p class="flex-1 text-base font-bold text-slate-800"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i>${escHtml(o.titulo || 'Relatar divergência')}</p>${o.passo ? `<span class="px-2 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold whitespace-nowrap">${escHtml(o.passo)}</span>` : ''}</div>
-          ${o.sub ? `<p class="text-xs text-slate-500 mt-1">${o.sub}</p>` : ''}</div>
+        <div class="p-5 border-b border-slate-200"><div class="flex items-start gap-2"><p class="flex-1 text-base font-bold text-slate-800"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i>${escHtml(sq ? 'Relatar divergências do inventário' + (o.depAtual ? ' de ' + o.depAtual.nome : '') : (o.titulo || 'Relatar divergência'))}</p>${!sq && o.passo ? `<span class="px-2 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold whitespace-nowrap">${escHtml(o.passo)}</span>` : ''}</div>
+          ${o.sub ? `<p class="text-xs text-slate-500 mt-1">${o.sub}</p>` : ''}${nav}${topo}</div>
         <datalist id="rw-pos-lista">${[...relPosLista()].slice(0, 6000).map(p => `<option value="${p}">`).join('')}</datalist>
-        <div class="p-5 space-y-5 overflow-y-auto">
-          <div><p class="text-sm font-bold text-slate-800">${passo(1)}Você está retirando ou colocando produtos no INV.AT?</p>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">${RW_MODOS.map(([k, t, ic]) => `<button type="button" onclick="rwSet('modo', '${k}')" class="text-left rounded-xl border-2 px-3 py-2.5 text-sm font-bold ${RW.modo === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}"><i class="fa-solid ${ic} mr-1"></i>${t}</button>`).join('')}</div>
-            ${conf('modo', 'Confirmo que é isso mesmo')}</div>
-          ${RW.modo ? `<div><p class="text-sm font-bold text-slate-800">${passo(2)}${RW.modo === 'retirada' ? 'A retirada é no saldo físico ou do sistema?' : RW.modo === 'colocacao' ? 'A colocação é no saldo físico ou do sistema?' : 'É no físico ou no sistema?'}</p>
-            <div class="flex flex-wrap gap-2 mt-2">${[['fisico', 'Físico'], ['sistema', 'Sistema']].map(([k, t]) => `<button type="button" onclick="rwSet('tipo', '${k}')" class="px-4 py-2 rounded-lg border-2 text-sm font-bold ${RW.tipo === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'}">${t}</button>`).join('')}</div>
-            ${conf('tipo', 'Confirmo que é isso mesmo')}</div>
-          <div><p class="text-sm font-bold text-slate-800 mb-2">${passo(3)}De onde saiu e para onde foi</p>${lados}</div>
-          <div><p class="text-sm font-bold text-slate-800 mb-2">${passo(4)}Produto e quantidade</p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label class="text-xs font-bold text-slate-600">Produto (SKU) *${o.skuFixo ? fixo({ nome: RW.sku }) : `<input list="rel-skus-rw" value="${escHtml(RW.sku)}" oninput="this.value = this.value.toUpperCase(); rwSet('sku', this.value, true)" placeholder="Ex.: VAB0005-C" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"><datalist id="rel-skus-rw">${relSkus().map(x => `<option value="${escHtml(x)}">`).join('')}</datalist>`}</label>
-              <label class="text-xs font-bold text-slate-600">Quantidade *<input type="number" min="0" step="any" inputmode="decimal" value="${escHtml(String(RW.qtd))}" oninput="rwSet('qtd', this.value, true)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></label></div>
-            ${conf('item', 'Confirmo o produto e a quantidade')}</div>
-          <label class="block text-xs font-bold text-slate-600">${passo(5)}Conte o que aconteceu ${o.textoObrigatorio ? '*' : '<span class="font-normal text-slate-400">(opcional)</span>'}
-            <textarea rows="3" oninput="rwSet('texto', this.value, true)" placeholder="O que você encontrou, onde estava e como percebeu…" class="mt-2 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">${escHtml(RW.texto)}</textarea></label>
+        <div class="p-5 space-y-3 overflow-y-auto">
+          ${etapa(1, 'Você mexeu no INV.AT?', `<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">${RW_MODOS.map(([k, t, ic]) => `<button type="button" onclick="rwSet('modo', '${k}')" class="text-left rounded-xl border-2 px-3 py-2.5 text-sm font-bold ${RW.modo === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}"><i class="fa-solid ${ic} mr-1"></i>${t}</button>`).join('')}</div>${conf('modo')}`)}
+          ${RW.modo ? `
+          ${etapa(2, RW.modo === 'retirada' ? 'A retirada é no saldo físico ou do sistema?' : RW.modo === 'colocacao' ? 'A colocação é no saldo físico ou do sistema?' : 'É no físico ou no sistema?', `<div class="flex flex-wrap gap-2">${[['fisico', 'Físico'], ['sistema', 'Sistema']].map(([k, t]) => `<button type="button" onclick="rwSet('tipo', '${k}')" class="px-5 py-2 rounded-lg border-2 text-sm font-bold ${RW.tipo === k ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'}">${t}</button>`).join('')}</div>${conf('tipo')}`)}
+          ${etapa(3, 'De onde saiu e para onde foi', lados, L.fixo === 'ambos' ? '<span class="text-[11px] font-bold text-emerald-700">automático</span>' : '')}
+          ${etapa(4, o.skuFixo ? 'Quantidade' : 'Produto e quantidade', `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              ${o.skuFixo ? '' : `<label class="text-xs font-bold text-slate-600">Produto (SKU) *<input list="rel-skus-rw" value="${escHtml(RW.sku)}" oninput="this.value = this.value.toUpperCase(); rwSet('sku', this.value, true)" onchange="rwRender()" placeholder="Ex.: VAB0005-C" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"><datalist id="rel-skus-rw">${relSkus().map(x => `<option value="${escHtml(x)}">`).join('')}</datalist></label>`}
+              <label class="text-xs font-bold text-slate-600">Quantidade *<div class="flex items-center gap-2 mt-1"><input type="number" min="0" step="any" inputmode="decimal" value="${escHtml(String(RW.qtd))}" oninput="rwSet('qtd', this.value, true)" onchange="rwRender()" class="w-32 border border-slate-300 rounded-lg px-3 py-2 text-lg font-bold">${o.skuFixo ? `<span class="text-sm font-semibold text-slate-500">un. de <b class="font-mono text-slate-700">${escHtml(RW.sku)}</b></span>` : ''}</div></label></div>${conf('item')}`)}
+          ${etapa(5, `Conte o que aconteceu ${o.textoObrigatorio ? '*' : '<span class="font-normal text-slate-400">(opcional)</span>'}`, `<textarea rows="2" oninput="rwSet('texto', this.value, true)" onchange="rwRender()" placeholder="O que você encontrou, onde estava e como percebeu…" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">${escHtml(RW.texto)}</textarea>`)}
+          <div class="rounded-xl px-4 py-3 text-sm ${v.res ? 'bg-emerald-50 border-2 border-emerald-300 text-emerald-900' : 'bg-slate-50 border border-slate-200 text-slate-500'}">${v.res ? '<p class="text-[11px] font-black uppercase text-emerald-700 mb-1">Confira antes de salvar</p>' + rwResumoFrase(v.res) : '<i class="fa-regular fa-circle-question mr-1"></i>Complete as etapas acima. Quando estiver tudo certo, aparece aqui o resumo do que vai ser registrado.'}</div>
          ` : ''}
           <p id="rw-erro" class="text-sm font-bold text-rose-600"></p>
         </div>
-        <div class="p-4 border-t border-slate-200 flex flex-wrap justify-end gap-2">
+        <div class="p-4 border-t border-slate-200 flex flex-wrap items-center gap-2">
           <button onclick="rwCancelar()" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">${o.cancelarTxt || 'Cancelar'}</button>
-          <button onclick="rwSalvar()" class="px-5 py-2 rounded-lg text-sm font-bold bg-tbx-red hover:bg-rose-700 text-white"><i class="fa-solid fa-check mr-1"></i>${o.salvarTxt || 'Salvar relato'}</button></div></div>`;
+          <span class="flex-1"></span>
+          ${sq && sq.i > 0 ? `<button onclick="rwSeqIr(${sq.i - 1})" class="px-4 py-2 rounded-lg text-sm font-bold border border-slate-300 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-arrow-left mr-1"></i>Anterior</button>` : ''}
+          <button onclick="rwSalvar()" class="px-5 py-2 rounded-lg text-sm font-bold bg-tbx-red hover:bg-rose-700 text-white">${sq ? (ultima ? '<i class="fa-solid fa-paper-plane mr-1"></i>Salvar e enviar' : 'Salvar e ir para a próxima<i class="fa-solid fa-arrow-right ml-1"></i>') : '<i class="fa-solid fa-check mr-1"></i>' + (o.salvarTxt || 'Salvar relato')}</button></div></div>`;
     }
     function rwSet(k, v, semRender) {
       if (!RW) return;
@@ -8746,12 +8781,13 @@
       if (!semRender) rwRender();
     }
     function rwCancelar() { const cb = RW && RW.pronto; rwFechar(); if (cb) cb(null); }
-    function rwSalvar() {
-      if (!RW) return; const o = RW.o, err = t => { const e = document.getElementById('rw-erro'); if (e) e.innerText = t; };
+    // Confere tudo; { erro } ou { res }. Mesmas regras de antes.
+    function rwValidar() {
+      const o = RW.o, err = t => ({ erro: t });
       if (!RW.modo) return err('Responda: você está retirando ou colocando produtos no INV.AT?');
-      if (!RW.conf.modo) return err('Marque "Confirmo" na pergunta do INV.AT (ou escolha outra opção).');
+      if (!RW.conf.modo) return err('Confirme a resposta do INV.AT (ou escolha outra opção).');
       if (!RW.tipo) return err('Escolha se é no físico ou no sistema.');
-      if (!RW.conf.tipo) return err('Marque "Confirmo" no físico/sistema (ou escolha o outro).');
+      if (!RW.conf.tipo) return err('Confirme o físico/sistema (ou escolha o outro).');
       const L = rwLados();
       if (!L.origem) return err('Escolha de onde o produto saiu.');
       if (!L.destino) return err('Escolha para onde o produto foi.');
@@ -8768,25 +8804,44 @@
       const sku = String(RW.sku || '').trim().toUpperCase(), qtd = Number(String(RW.qtd).replace(',', '.'));
       if (!sku) return err('Informe o produto (SKU).');
       if (!(qtd > 0)) return err('Informe a quantidade (maior que zero).');
-      if (!RW.conf.item) return err('Marque "Confirmo o produto e a quantidade".');
+      if (!RW.conf.item) return err('Confirme o produto e a quantidade.');
       const texto = String(RW.texto || '').trim();
       if (o.textoObrigatorio && texto.length < 10) return err('Conte o que aconteceu (pelo menos 10 letras).');
-      const res = { modo: RW.modo, tipo: RW.tipo, origem: po.val, destino: pd.val, sku, qtd, texto };
-      const cb = RW.pronto; rwFechar();
-      if (cb) cb(res);
+      return { res: { modo: RW.modo, tipo: RW.tipo, origem: po.val, destino: pd.val, sku, qtd, texto } };
     }
-    // Vários relatos em sequência (um por divergência). Cancelar no meio = volta sem enviar nada.
+    function rwSalvar() {
+      if (!RW) return;
+      const v = rwValidar();
+      if (v.erro) { const e = document.getElementById('rw-erro'); if (e) e.innerText = v.erro; return; }
+      if (RW_SEQ && !RW.alvo) RW_SEQ.ultimo = rwEstado();
+      const cb = RW.pronto; rwFechar();
+      if (cb) cb(v.res);
+    }
+    // Vários relatos (um por divergência), com navegação: dá para ir e voltar entre eles.
+    // Pronta = passou em todas as regras. Só envia quando TODAS estiverem prontas. Cancelar = volta sem enviar nada.
+    let RW_SEQ = null;
+    const rwEstado = () => { const s = {}; ['modo', 'tipo', 'sku', 'qtd', 'texto', 'outro', 'sentido', 'origem', 'destino', 'posOrigem', 'posDestino', 'conf', 'digitado'].forEach(k => s[k] = RW[k]); return JSON.parse(JSON.stringify(s)); };
+    function rwSeqGuardar() {   // guarda o que está na tela da divergência atual (pronta ou não)
+      const sq = RW_SEQ; if (!sq || !RW) return;
+      sq.estados[sq.i] = rwEstado();
+      const v = rwValidar(); sq.res[sq.i] = v.res ? Object.assign({ chave: sq.itens[sq.i].chave || sq.itens[sq.i].sku, em: new Date().toISOString() }, v.res) : null;
+    }
+    function rwSeqAbrir(i) {
+      const sq = RW_SEQ; sq.i = i; const it = sq.itens[i];
+      relatoQuadro(Object.assign({}, sq.base, it, { skuFixo: true, estado: sq.estados[i] || null }), r => {
+        if (!RW_SEQ) return;
+        if (!r) { const f = sq.fim; RW_SEQ = null; return f(null); }   // cancelou
+        sq.res[i] = Object.assign({ chave: it.chave || it.sku, em: new Date().toISOString() }, r); sq.estados[i] = sq.ultimo;
+        const falta = sq.itens.findIndex((x, j) => !sq.res[j]);
+        if (falta < 0) { const f = sq.fim, out = sq.res.slice(); RW_SEQ = null; return f(out); }   // todas prontas: envia
+        const prox = sq.itens.findIndex((x, j) => j > i && !sq.res[j]);
+        rwSeqAbrir(prox >= 0 ? prox : falta);
+      });
+    }
+    window.rwSeqIr = function (i) { const sq = RW_SEQ; if (!sq || !RW || i === sq.i || i < 0 || i >= sq.itens.length) return; rwSeqGuardar(); rwSeqAbrir(i); };
     function relatoSequencia(itens, base, fim) {
-      const out = []; let i = 0;
-      const prox = () => {
-        if (i >= itens.length) return fim(out);
-        const it = itens[i];
-        relatoQuadro(Object.assign({}, base, it, { passo: itens.length > 1 ? `Divergência ${i + 1} de ${itens.length}` : '', skuFixo: true }), r => {
-          if (!r) return fim(null);
-          out.push(Object.assign({ chave: it.chave || it.sku, em: new Date().toISOString() }, r)); i++; prox();
-        });
-      };
-      prox();
+      RW_SEQ = { itens, base, fim, res: itens.map(() => null), estados: itens.map(() => null), i: 0 };
+      rwSeqAbrir(0);
     }
     // Aviso depois de enviar para a validação (relato ou inventário).
     function avisoBackoffice(depois) {
@@ -14202,8 +14257,8 @@
       if (p.st === 'div') { const d = p.qtd - qSis; sku = skuSis; qtd = Math.abs(d); tipo = d > 0 ? 'fisico' : 'sistema'; desc = `quantidade diferente do sistema (${d > 0 ? 'sobra física' : 'sobra sistema'} de ${Math.abs(d)})`; }
       else if (p.st === 'vazia') { sku = skuSis; qtd = qSis; tipo = 'sistema'; desc = 'posição vazia, mas o sistema indica produto (sobra sistema)'; }
       else { sku = p.sku; qtd = p.qtd; tipo = 'fisico'; desc = 'produto diferente do sistema nesta posição (sobra física do produto encontrado)'; }
-      relatoQuadro({ titulo: `Relatar divergência: posição ${cur[0]}`, sub: `Rua PP${s.rua} · ${escHtml(desc)}. Confira o que veio preenchido e marque "Confirmo". O relato fica guardado e vai para a validação quando você encerrar o inventário.`,
-        depAtual: { nome: selectedDeposito.nome, codigo: selectedDeposito.codigo }, posicao: cur[0], sku, qtd, tipo, modo: 'colocacao', skuFixo: true, cancelarTxt: 'Voltar à posição', salvarTxt: 'Salvar relato' }, r => {
+      relatoQuadro({ titulo: `Relatar divergência: posição ${cur[0]}`, sub: `Rua PP${s.rua} · ${escHtml(desc)}. Confira o que veio preenchido e marque "Confirmo". Confirme cada etapa. O relato fica guardado e vai para a validação quando você encerrar o inventário.`,
+        depAtual: { nome: selectedDeposito.nome, codigo: selectedDeposito.codigo }, posicao: cur[0], sku, qtd, tipo, modo: 'colocacao', skuFixo: true, info: { fisico: p.st === 'vazia' ? 0 : p.qtd, sistema: p.st === 'sku' ? 0 : qSis }, cancelarTxt: 'Voltar à posição', salvarTxt: 'Salvar relato' }, r => {
           if (!r) return;
           const eu = relQuem();
           ppRegistrar(p.st, p.sku, p.qtd, Object.assign(r, { posicao: cur[0], por: eu.nome || eu.login || '', login: eu.login || '', em: new Date().toISOString() }));
