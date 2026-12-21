@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261221-120000">
+  <meta name="tbx-versao" content="20261221-121500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -1685,9 +1685,19 @@
             <p class="text-xs text-slate-500 mb-3" id="cn-saida-sub"></p>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Quantidade</label>
             <input id="cn-saida-qtd" type="number" min="1" step="1" class="w-full border border-slate-300 rounded-lg p-2 text-sm">
+            <div id="cn-saida-baixa-box" class="hidden mt-3">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Este item está sendo dado baixa? *</label>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-baixa="sim" onclick="cnSaidaBaixa('sim')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold">Sim, é baixa</button>
+                <button type="button" data-baixa="nao" onclick="cnSaidaBaixa('nao')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold">Não, vou retirar</button>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">Baixa: o saldo sai do sistema e não vai para nenhum depósito.</p>
+            </div>
+            <div id="cn-saida-destino-box">
             <label class="block text-xs font-semibold text-slate-600 mt-3 mb-1">Depósito de destino</label>
             <input id="cn-saida-destino" list="cn-dep-lista" type="text" placeholder="Para qual depósito vai" data-sem-corretor class="w-full border border-slate-300 rounded-lg p-2 text-sm" autocomplete="off">
             <datalist id="cn-dep-lista"></datalist>
+            </div>
             <label class="block text-xs font-semibold text-slate-600 mt-3 mb-1">Responsável</label>
             <select id="cn-saida-resp" class="w-full border border-slate-300 rounded-lg p-2 text-sm"></select>
             <label class="block text-xs font-semibold text-slate-600 mt-3 mb-1">Observação (opcional)</label>
@@ -9182,7 +9192,7 @@
     const cnDelta = m => (m.operacao === 'saida' ? -1 : 1) * (Number(m.qtd) || 0);
     const cnQuando = iso => `${formatDateBR(iso)} ${formatHoraBR(iso)}`;
     // De onde o item veio (entrada) ou para onde foi (saída). Ajustes de validação/inventário não têm depósito de origem.
-    const cnDePara = m => { const d = m.operacao === 'saida' ? m.depDestino : m.depOrigem; if (!d) return '—'; return (m.operacao === 'saida' ? 'Para: ' : 'De: ') + d + (m.posicao ? ' (' + m.posicao + ')' : '') + (m.divEncontrada ? ' · divergência encontrada' : ''); };
+    const cnDePara = m => { if (m.baixa) return 'Baixa (sem destino)'; const d = m.operacao === 'saida' ? m.depDestino : m.depOrigem; if (!d) return '—'; return (m.operacao === 'saida' ? 'Para: ' : 'De: ') + d + (m.posicao ? ' (' + m.posicao + ')' : '') + (m.divEncontrada ? ' · divergência encontrada' : ''); };
 
     // VALIDAÇÃO
     // VALIDAÇÃO: todas as divergências de todos os inventários, separadas em "A validar" e "Já validadas".
@@ -9812,6 +9822,7 @@
     }
     const cnDepBotao = (dep, prefixo, sufixo) => `${escHtml(prefixo || '')}<button onclick="event.stopPropagation(); cnIrParaDeposito('${dpJs(dep)}')" title="Ver os inventários de ${escHtml(dep)}" class="font-semibold text-tbx-navy hover:underline"><i class="fa-solid fa-warehouse mr-1"></i>${escHtml(dep)}</button>${escHtml(sufixo || '')}`;
     const cnDeParaHtml = m => {
+      if (m.baixa) return '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">Baixa (sem destino)</span>';
       const d = m.operacao === 'saida' ? m.depDestino : m.depOrigem; if (!d) return '—';
       return cnDepBotao(d, m.operacao === 'saida' ? 'Para: ' : 'De: ', (m.posicao ? ' (' + m.posicao + ')' : '') + (m.divEncontrada ? ' · divergência encontrada' : ''));
     };
@@ -10166,9 +10177,19 @@
       document.getElementById('cn-saida-obs').value = '';
       document.getElementById('cn-saida-destino').value = '';
       document.getElementById('cn-saida-erro').classList.add('hidden');
+      cnSaidaBaixaSel = ''; cnSaidaBaixaPintar(tipo === 'sistema');
       cnRncForm.saida = null; cnRncStatus('saida');
       document.getElementById('modal-cn-saida').classList.remove('hidden');
     }
+    // SAÍDA DO SISTEMA: "Este item está sendo dado baixa?" Sim → não pede depósito de destino nem a pergunta da divergência.
+    // Não (vou retirar) → pede o destino e a pergunta, como sempre. Saída do FÍSICO continua igual (sempre pede destino).
+    let cnSaidaBaixaSel = '';
+    function cnSaidaBaixaPintar(sistema) {
+      const box = document.getElementById('cn-saida-baixa-box'); box.classList.toggle('hidden', !sistema);
+      box.querySelectorAll('[data-baixa]').forEach(b => { const on = b.dataset.baixa === cnSaidaBaixaSel; b.className = 'px-3 py-2 rounded-lg border-2 text-sm font-bold ' + (on ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'); });
+      document.getElementById('cn-saida-destino-box').classList.toggle('hidden', sistema && cnSaidaBaixaSel !== 'nao');
+    }
+    window.cnSaidaBaixa = function (v) { cnSaidaBaixaSel = v; cnSaidaBaixaPintar(true); if (v === 'sim') document.getElementById('cn-saida-destino').value = ''; };
     function cnFecharSaida() {
       document.getElementById('modal-cn-saida').classList.add('hidden');
       cnSaidaAlvo = null; cnRncForm.saida = null; cnRncStatus('saida');
@@ -10180,14 +10201,16 @@
       const qtd = parseInt(document.getElementById('cn-saida-qtd').value, 10);
       const resp = document.getElementById('cn-saida-resp').value;
       const saldo = cnSaldoDe(dep, sku, tipo);
-      const msg = !resp ? 'Selecione o responsável.' : !(qtd > 0) ? 'Informe uma quantidade maior que zero.' : qtd > saldo ? `A saída não pode ser maior que o saldo (${saldo}).` : !dpkLer('cn-saida-destino').ok ? dpkLer('cn-saida-destino').erro : !cnRncAtual('saida') && !cnRncAg('saida') ? cnRncMsg : '';
+      const baixa = tipo === 'sistema' && cnSaidaBaixaSel === 'sim';
+      const dSai = baixa ? { ok: true, dep: '', posicao: '', divEncontrada: null } : dpkLer('cn-saida-destino');
+      const msg = !resp ? 'Selecione o responsável.' : !(qtd > 0) ? 'Informe uma quantidade maior que zero.' : qtd > saldo ? `A saída não pode ser maior que o saldo (${saldo}).` : (tipo === 'sistema' && !cnSaidaBaixaSel) ? 'Responda se este item está sendo dado baixa (Sim ou Não).' : !dSai.ok ? dSai.erro : !cnRncAtual('saida') && !cnRncAg('saida') ? cnRncMsg : '';
       if (msg) { erro.innerText = msg; erro.classList.remove('hidden'); return; }
       const d = CN_DEPOSITOS.find(x => x.nome === dep);
       movimentos.push({
         id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
         deposito: dep, codigo: d ? d.codigo : '', sku, tipo, operacao: 'saida', qtd,
         origem: 'saida', rnc: cnRncRef('saida'), rncAguardando: cnRncAgFlag('saida'), responsavel: resp, data: new Date().toISOString(), invId: null,
-        depDestino: dpkLer('cn-saida-destino').dep, posicao: dpkLer('cn-saida-destino').posicao, divEncontrada: dpkLer('cn-saida-destino').divEncontrada,
+        depDestino: dSai.dep, posicao: dSai.posicao, divEncontrada: dSai.divEncontrada, baixa: baixa || undefined,
         obs: document.getElementById('cn-saida-obs').value.trim()
       });
       cnSalvarMov();
@@ -10397,7 +10420,7 @@
       const extra = document.createElement('div'); extra.className = 'mt-2';
       extra.innerHTML = `<div data-pos class="hidden mb-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Posição do porta-palete</label><div class="relative"><input type="text" placeholder="Ex.: PP01.01.01.A" data-sem-corretor autocomplete="off" class="${cls} font-mono uppercase"><ul class="hidden absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-white border border-blue-100 rounded-lg shadow-lg text-left z-50"></ul></div></div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Isso foi uma divergência encontrada?</label>
-        <select data-div class="${cls}"><option value="">Selecione...</option><option value="sim">Sim: divergência encontrada (erro fora do inventário)</option><option value="nao">Não</option></select>`;
+        <select data-div class="${cls}"><option value="">Selecione...</option><option value="sim">${id === 'cn-saida-destino' ? 'Sim: está saindo para um depósito onde foi encontrada uma divergência' : 'Sim: divergência encontrada (erro fora do inventário)'}</option><option value="nao">Não</option></select>`;
       wrap.appendChild(extra);
       const posBox = extra.querySelector('[data-pos]'), pos = posBox.querySelector('input'), posUl = posBox.querySelector('ul'), div = extra.querySelector('[data-div]');
       inp._dpk = { pos, div, posBox };
