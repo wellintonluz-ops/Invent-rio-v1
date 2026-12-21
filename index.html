@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261221-125000">
+  <meta name="tbx-versao" content="20261221-130000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4410,6 +4410,9 @@
         esconder('treino-overlay');
         if (ctx && ctx.rmaId) { if (window.rmaRncFeita) rmaRncFeita(ctx.rmaId, r); return; }
         if (ctx && ctx.checklist) { if (window.ppckDocSalvo) ppckDocSalvo(ctx, r); return; }
+        // tinha "Aguardando RNC": a RNC feita agora resolve a pendência (e liga em tudo que esperava por ela)
+        if (ctx && ctx.agId && window.tbxRncAguardFeita) { try { tbxRncAguardFeita(ctx.agId, r); } catch (e) { console.error(e); } }
+        if (ctx && ctx.relatoId) { if (window.relRncFeita) relRncFeita(ctx.relatoId, r); return; }
         if (window.cnRncSalva) cnRncSalva(ctx, r);
       };
       // Checklist porta-palete → R.N.C ou Orientação nova, já preenchida (ctx = { checklist: true, tipo: 'rnc'|'ori', itens, texto, fotos, turnos, ... })
@@ -9245,14 +9248,14 @@
           } else if (val) {
             const rncv = cnRncDe(inv, l.sku), agv = !rncv && cnRncAgVal(inv, l.sku);
             situacao = `<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">${cnValTxt(val)}</span>${rncv ? ` <span class="px-2 py-1 rounded-full text-xs font-semibold bg-sky-100 text-sky-800">RNC ${escHtml(rncv.numero)}</span>` : agv ? ' <span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : ''}`;
-            acoes = `<button onclick="cnDesfazerEntrada('${inv.id}', '${skuAttr}')" class="text-xs text-rose-600 hover:underline mr-2">Desfazer</button><button onclick="abrirDesconsiderar('${tbodyId}', '${skuAttr}')" title="Desconsiderar remove essas unidades do saldo do inventário" class="px-2 py-1 rounded-lg text-xs font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Desconsiderar</button>`;
+            acoes = `${rncv ? '' : `<button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC</button>`}<button onclick="cnDesfazerEntrada('${inv.id}', '${skuAttr}')" class="text-xs text-rose-600 hover:underline mr-2">Desfazer</button><button onclick="abrirDesconsiderar('${tbodyId}', '${skuAttr}')" title="Desconsiderar remove essas unidades do saldo do inventário" class="px-2 py-1 rounded-lg text-xs font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Desconsiderar</button>`;
           } else {
             situacao = '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pendente</span>';
             const rnc = cnRncDe(inv, l.sku), ag = !rnc && cnRncAgVal(inv, l.sku);
             if (dif !== 0 && !rnc && !ag) chk = `<input type="checkbox" ${(cnValSel[inv.id] || []).includes(l.sku) ? 'checked' : ''} onclick="event.stopPropagation(); cnValMarcar('${inv.id}', '${skuAttr}', this.checked)" title="Marcar para uma RNC com mais de um produto" class="mr-2 align-middle">`;
             const btnRnc = dif === 0 ? '' : rnc
               ? `<button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" title="Abrir / editar a RNC" class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-100 text-sky-800 hover:bg-sky-200 mr-1"><i class="fa-solid fa-file-circle-check mr-1"></i>RNC ${escHtml(rnc.numero)}</button>`
-              : ag ? '<span title="A RNC está pendente na tela de R.N.C" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-800 mr-1 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>'
+              : ag ? `<span title="A RNC está pendente na tela de R.N.C" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-800 mr-1 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span><button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC</button>`
               : `<button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC</button><button onclick="cnRncAgValFazer('${inv.id}', ['${skuAttr}'])" title="Deixar a RNC para depois (fica pendente na tela de R.N.C)" class="px-2 py-1 rounded-lg text-xs font-semibold border border-amber-400 text-amber-800 hover:bg-amber-100 mr-1"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</button>`;
             const relL = cnRelatoDe(inv, l.sku), btnTxt = !relL ? 'Dar entrada' : relL.modo === 'retirada' ? 'Dar saída' : relL.modo === 'naomexi' ? 'Validar' : 'Dar entrada';
             const btnEntrada = dif === 0 ? '' : (rnc || ag)
@@ -9746,14 +9749,15 @@
       lista = lista.slice().sort((a, b) => (b.em || '').localeCompare(a.em || ''));
       const ag = r => { if (!r.rncAguard) return false; const p = rncAgLer().find(x => x.id === r.rncAguard); return !!(p && p.status === 'aguardando'); };
       const rows = lista.map(r => {
+        const btnFazer = r.rnc || r.status === 'recusada' ? '' : `<button onclick="relFazerRnc('${r.id}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC</button>`;
         const rncTag = r.rnc ? `<span class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-100 text-sky-800 mr-1">RNC ${escHtml(r.rnc.numero || '')}</span>`
           : ag(r) ? '<span class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-800 mr-1 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : '';
         const sit = r.status === 'validada' ? '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Validada</span>' + (r.rnc ? '' : '<div class="text-[11px] font-semibold text-amber-700 mt-1">Falta a RNC</div>')
           : r.status === 'recusada' ? '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">Recusada</span>'
           : '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pendente</span>';
         const acoes = r.status === 'pendente'
-          ? `${rncTag || `<button onclick="relAguardRnc('${r.id}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</button>`}<button onclick="relDecidir('${r.id}', 'validada')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 mr-1">Validar</button><button onclick="relDecidir('${r.id}', 'recusada')" class="px-2 py-1 rounded-lg text-xs font-semibold border border-rose-300 text-rose-700 hover:bg-rose-50">Recusar</button>`
-          : `${rncTag}<button onclick="relDesfazer('${r.id}')" class="text-xs text-rose-600 hover:underline mr-2">Desfazer</button><button onclick="relExcluir('${r.id}')" title="Excluir o relato" class="text-xs text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button>`;
+          ? `${btnFazer}${rncTag || `<button onclick="relAguardRnc('${r.id}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</button>`}<button onclick="relDecidir('${r.id}', 'validada')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 mr-1">Validar</button><button onclick="relDecidir('${r.id}', 'recusada')" class="px-2 py-1 rounded-lg text-xs font-semibold border border-rose-300 text-rose-700 hover:bg-rose-50">Recusar</button>`
+          : `${btnFazer}${rncTag}<button onclick="relDesfazer('${r.id}')" class="text-xs text-rose-600 hover:underline mr-2">Desfazer</button><button onclick="relExcluir('${r.id}')" title="Excluir o relato" class="text-xs text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button>`;
         return `<tr data-relato="${r.id}" class="hover:bg-orange-50/40 align-top">
           <td class="py-2 px-3 font-mono font-semibold text-slate-800">${escHtml(r.sku)}</td>
           <td class="py-2 px-3 text-center font-bold">${escHtml(String(r.qtd))}</td>
@@ -9769,6 +9773,12 @@
           <th class="py-2.5 px-3 text-left">Produto</th><th class="py-2.5 px-3 text-center">Qtd</th><th class="py-2.5 px-3 text-left">Origem → destino</th><th class="py-2.5 px-3 text-left">O que aconteceu</th><th class="py-2.5 px-3 text-left">Relatado por</th><th class="py-2.5 px-3 text-center">Situação</th><th class="py-2.5 px-3 text-center">Decisão</th>
         </tr></thead><tbody class="divide-y divide-orange-100">${rows}</tbody></table></div></div>`;
     }
+    // Fazer a RNC do relato agora (direto na Validação); se ele estava "Aguardando RNC", a pendência também é resolvida
+    window.relFazerRnc = function (id) {
+      const r = relLer().find(x => x.id === id); if (!r || r.rnc) return;
+      const p = r.rncAguard ? rncAgLer().find(x => x.id === r.rncAguard && x.status === 'aguardando') : null;
+      window.tbxFazerRnc({ relatoId: id, agId: p ? p.id : null, sku: r.sku, origem: `Divergência relatada: ${relDep(r.origem)} → ${relDep(r.destino)}`, responsavel: r.nome || r.login || '' });
+    };
     function relMudar(id, fn) { const l = relLer(), r = l.find(x => x.id === id); if (!r) return null; fn(r); relGravar(l); cnRenderValidacao(); return r; }
     function relDecidir(id, status) {
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
@@ -9907,7 +9917,7 @@
       const inv = inventarios.find(i => i.id === invId); if (!inv) return;
       const dep = inv.deposito || {}, rnc = cnRncDe(inv, sku);
       window.tbxFazerRnc({
-        invId, sku, rncId: rnc ? rnc.id : null,
+        invId, sku, rncId: rnc ? rnc.id : null, agId: rnc ? null : cnRncAgVal(inv, sku),
         origem: (dep.nome || '') + (dep.codigo ? ' (' + dep.codigo + ')' : '') + (inv.posicao ? ' - posição ' + inv.posicao : ''),
         responsavel: cnNomesInv(inv)
       });
