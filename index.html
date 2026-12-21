@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261221-121500">
+  <meta name="tbx-versao" content="20261221-125000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -1492,7 +1492,7 @@
           </button>
           <button onclick="cnAbrir('inspecao')" class="bg-white p-6 rounded-xl border border-blue-100 shadow-sm flex items-center text-left hover:shadow-md hover:border-tbx-navy/30 transition-all">
             <div class="w-12 h-12 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center text-xl mr-4 flex-shrink-0"><i class="fa-solid fa-magnifying-glass-chart"></i></div>
-            <div><h3 class="text-base font-bold text-slate-800">Inspeção INV.AT</h3><p class="text-xs text-slate-500 mt-0.5">Validar o saldo sistema (colando do sistema) e o saldo físico (OK ou X)</p></div>
+            <div><h3 class="text-base font-bold text-slate-800">Inspeção INV.AT</h3><p class="text-xs text-slate-500 mt-0.5">Validar o saldo sistema (subindo o arquivo do sistema) e o saldo físico (OK ou X)</p></div>
           </button>
         </div>
 
@@ -1522,16 +1522,17 @@
           <!-- Validação sistêmica -->
           <div id="insp-sis">
             <div class="bg-white p-6 rounded-xl border border-blue-100 shadow-sm max-w-6xl">
-              <p class="text-sm text-slate-500 mb-3">Cole aqui os dados do seu sistema (Ctrl+V). Só serão usadas as colunas <strong>Produto</strong> e <strong>Disponível</strong> (ou duas colunas: SKU e quantidade). Eu comparo com o <strong>saldo sistema</strong> do inventário.</p>
+              <p class="text-sm text-slate-500 mb-3">Suba o <strong>arquivo de estoque do sistema</strong> do INV.AT (o mesmo modelo do inventário: <strong>Código</strong> e <strong>Disponível</strong>). Eu comparo com o <strong>saldo sistema</strong> da plataforma.</p>
               <div id="insp-paste-zone" tabindex="0" onpaste="inspColar(event)" onclick="this.focus()" class="border-2 border-dashed border-blue-200 rounded-xl py-12 flex flex-col items-center justify-center text-center cursor-text hover:border-tbx-navy/40 focus:border-tbx-navy focus:outline-none focus:ring-2 focus:ring-tbx-navy/10 transition-colors">
                 <div class="w-10 h-10 rounded-lg bg-blue-50 text-blue-300 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-table-cells"></i></div>
-                <p class="text-sm text-slate-400">Clique aqui e cole os dados do sistema (Ctrl+V)...</p>
+                <label class="px-5 py-2.5 rounded-lg text-sm font-bold bg-tbx-navy text-white hover:opacity-90 cursor-pointer"><i class="fa-solid fa-file-excel mr-2"></i>Escolher arquivo do sistema<input id="insp-arq" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="inspArquivo(this)"></label>
+                <p class="text-xs text-slate-400 mt-2">.xlsx, .xls ou .csv</p>
                 <button onclick="event.stopPropagation(); insAbrirVazio('sis', 'INV')" class="mt-4 px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50">O sistema está vazio</button>
               </div>
               <div id="insp-comp" class="hidden" onpaste="inspColar(event)">
                 <div class="flex items-center justify-between mb-3 gap-3">
                   <p id="insp-resumo" class="text-sm font-semibold text-slate-700"></p>
-                  <button onclick="inspLimpar()" class="text-xs font-semibold text-tbx-red hover:underline flex items-center flex-shrink-0"><i class="fa-solid fa-trash-can mr-1"></i> Limpar e colar de novo</button>
+                  <button onclick="inspLimpar()" class="text-xs font-semibold text-tbx-red hover:underline flex items-center flex-shrink-0"><i class="fa-solid fa-trash-can mr-1"></i> Limpar e subir outro arquivo</button>
                 </div>
                 <div class="overflow-x-auto border border-blue-100 rounded-lg">
                   <table class="w-full text-sm"><thead class="bg-blue-50/70 border-b border-blue-100 text-xs font-semibold uppercase text-slate-500"><tr><th class="py-2.5 px-3 text-left">Produto</th><th class="py-2.5 px-3 text-center">Saldo (plataforma)</th><th class="py-2.5 px-3 text-center">Seu sistema</th><th class="py-2.5 px-3 text-center">Diferença</th><th class="py-2.5 px-3 text-center">Situação</th><th class="py-2.5 px-3 text-center">Registrar</th></tr></thead><tbody id="insp-tbody" class="divide-y divide-blue-50"></tbody></table>
@@ -10621,6 +10622,29 @@
     }
 
     function inspLimpar() { inspColado = null; inspSisRender(); }
+    // Arquivo do sistema (mesmo modelo do inventário): Código (ou Produto) + Disponível; rodapé "… · Gerado em …" é ignorado; SKU repetido soma.
+    async function inspArquivo(input) {
+      const arq = input.files && input.files[0]; input.value = ''; if (!arq) return;
+      if (!window.XLSX) { alert('O leitor de Excel não carregou. Atualize a página (F5) e tente de novo.'); return; }
+      let linhas;
+      try { const wb = XLSX.read(new Uint8Array(await arq.arrayBuffer()), { type: 'array' }); linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
+      catch (e) { alert('Não consegui abrir o arquivo "' + arq.name + '".'); return; }
+      const nz = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const hi = linhas.findIndex(r => r.some(c => ['codigo', 'produto'].includes(nz(c))) && r.some(c => nz(c) === 'disponivel'));
+      if (hi < 0) { alert('O arquivo "' + arq.name + '" não tem as colunas Código e Disponível. Exporte do sistema o relatório de estoque do INV.AT e tente de novo.'); return; }
+      const h = linhas[hi].map(nz); let pI = h.indexOf('codigo'); if (pI < 0) pI = h.indexOf('produto'); const dI = h.indexOf('disponivel');
+      const mapa = {}; let ign = 0;
+      linhas.slice(hi + 1).forEach(r => {
+        const sku = String(r[pI] == null ? '' : r[pI]).trim(), qv = r[dI];
+        if (!sku) { if (String(qv).trim() !== '') ign++; return; }
+        const q = typeof qv === 'number' ? qv : Number(String(qv).replace(/\./g, '').replace(',', '.'));
+        if (!isFinite(q)) { ign++; return; }
+        mapa[sku.toUpperCase()] = (mapa[sku.toUpperCase()] || 0) + q;
+      });
+      if (!Object.keys(mapa).length) { alert('O arquivo "' + arq.name + '" não tem nenhum produto.'); return; }
+      if (ign) alert(`${ign} linha(s) sem Código ou sem quantidade foram ignoradas.`);
+      inspColado = mapa; inspSisRender();
+    }
 
     function inspSisRender() {
       const zone = document.getElementById('insp-paste-zone'), comp = document.getElementById('insp-comp');
