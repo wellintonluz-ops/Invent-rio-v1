@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261222-090000">
+  <meta name="tbx-versao" content="20261222-110000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -637,6 +637,27 @@
 </head>
 <body class="min-h-screen flex flex-col md:flex-row antialiased">
   <script>
+/* CADASTRO OFICIAL DAS POSIÇÕES DO PORTA-PALETE (modelo definitivo, 22/12/2026 — pedido do ADM): 5.496 posições.
+   PP01–PP10: colunas 01–21, níveis 01–06 · PP11–PP23: colunas 01–16, níveis 01–06 · PP24–PP26: colunas 01–16, níveis 01–05 · lados A e B.
+   Posição fora deste cadastro NÃO existe: não entra em contagem, inventário, relatório, indicador, checklist nem relato
+   (mesmo que venha na planilha baixada do sistema — aparece em vermelho: "Essa posição não existe no cadastro"). */
+(function () {
+  const ESTRUTURA = [[1, 10, 21, 6], [11, 23, 16, 6], [24, 26, 16, 5]];   // [rua de, rua até, colunas, níveis]
+  const z = n => String(n).padStart(2, '0');
+  let LISTA = null, SET = null;
+  function montar() {
+    LISTA = [];
+    ESTRUTURA.forEach(([r1, r2, C, N]) => { for (let r = r1; r <= r2; r++) for (let c = 1; c <= C; c++) for (let n = 1; n <= N; n++) ['A', 'B'].forEach(l => LISTA.push(`PP${z(r)}.${z(c)}.${z(n)}.${l}`)); });
+    SET = new Set(LISTA);
+  }
+  window.tbxPPCadastroLista = () => { if (!LISTA) montar(); return LISTA; };
+  window.tbxPPCadastroSet = () => { if (!SET) montar(); return SET; };
+  window.tbxPPExiste = p => window.tbxPPCadastroSet().has(String(p || '').trim().toUpperCase());
+  window.tbxPPRuas = () => ESTRUTURA.flatMap(([r1, r2]) => { const o = []; for (let r = r1; r <= r2; r++) o.push(z(r)); return o; });
+  window.TBX_PP_MSG_NAO_EXISTE = 'Essa posição não existe no cadastro';
+})();
+</script>
+<script>
     // Menu lateral: com mouse (tela de computador) abre sozinho ao passar o cursor e recolhe ao sair; sem mouse (toque) segue o botão.
     (function () {
       var mq = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine) and (min-width: 768px)') : null;
@@ -6326,10 +6347,7 @@
       let POS_SET = null;
       function posicoes() {
         if (POS_SET) return POS_SET;
-        const z = n => String(n).padStart(2, '0'), set = new Set();
-        const R = typeof PP_RUAS !== 'undefined' ? PP_RUAS : 28, C = typeof PP_COLS !== 'undefined' ? PP_COLS : 21, A = typeof PP_ALT !== 'undefined' ? PP_ALT : 6;
-        for (let r = 1; r <= R; r++) for (let c = 1; c <= C; c++) for (let a = 1; a <= A; a++) ['A', 'B'].forEach(l => set.add(`PP${z(r)}.${z(c)}.${z(a)}.${l}`));
-        try { const sis = ler('tbx_pp_sistema', {}) || {}; Object.values(sis).forEach(x => ((x && x.linhas) || []).forEach(l => { const p = String((l && l[0]) || '').trim().toUpperCase(); if (POS_RE.test(p)) set.add(p); })); } catch (e) {}
+        const set = new Set(window.tbxPPCadastroLista());   // só o cadastro oficial (5.496); posição da planilha do sistema fora dele não vale
         set.add('BO.AT');   // Booking: uma posição só
         POS_SET = set; return set;
       }
@@ -10481,7 +10499,7 @@
     function dpkTodasPos() {
       if (dpkPos) return dpkPos;
       dpkPos = [];
-      for (let r = 1; r <= PP_RUAS; r++) for (let c = 1; c <= PP_COLS; c++) for (let a = 1; a <= PP_ALT; a++) ['A', 'B'].forEach(l => dpkPos.push(`PP${ppZ(r)}.${ppZ(c)}.${ppZ(a)}.${l}`));
+      dpkPos = window.tbxPPCadastroLista().slice();   // cadastro oficial do porta-palete
       dpkPosSet = new Set(dpkPos);
       return dpkPos;
     }
@@ -14767,19 +14785,15 @@
       const sis = ppSis(), mapa = {};
       (sis ? sis.linhas : []).forEach(l => { if (ppRuaDe(l[0]) === rua) mapa[l[0]] = l; });
       const lista = [];
-      if (+rua >= 1 && +rua <= PP_RUAS) for (let c = 1; c <= PP_COLS; c++) for (let a = 1; a <= PP_ALT; a++) ['A', 'B'].forEach(lado => {
-        const loc = `PP${rua}.${ppZ(c)}.${ppZ(a)}.${lado}`;
-        lista.push(mapa[loc] || [loc, '', 0, 0]); delete mapa[loc];
-      });
-      Object.values(mapa).forEach(l => lista.push(l));
+      // só as posições do cadastro oficial; o que vier na planilha fora dele fica de fora (aparece em vermelho no aviso)
+      window.tbxPPCadastroLista().filter(loc => ppRuaDe(loc) === rua).forEach(loc => { lista.push(mapa[loc] || [loc, '', 0, 0]); });
       return lista.sort((a, b) => ppCmp(a[0], b[0]));
     }
 
     function ppRuas() {
       const sis = ppSis(), ocup = {}, extras = new Set();
-      (sis ? sis.linhas : []).forEach(l => { const r = ppRuaDe(l[0]); if (l[1]) ocup[r] = (ocup[r] || 0) + 1; if (!(+r >= 1 && +r <= PP_RUAS)) extras.add(r); });
-      const ruas = []; for (let i = 1; i <= PP_RUAS; i++) ruas.push(ppZ(i));
-      extras.forEach(r => ruas.push(r));
+      (sis ? sis.linhas : []).forEach(l => { if (!window.tbxPPExiste(l[0])) return; const r = ppRuaDe(l[0]); if (l[1]) ocup[r] = (ocup[r] || 0) + 1; });
+      const ruas = window.tbxPPRuas();
       return ruas.map(r => ({ rua: r, pos: ppLinhasDe(r).length, ocup: ocup[r] || 0 }));
     }
 
@@ -14788,7 +14802,8 @@
       const usadas = ppRuasUsadas(sis || ult);
       document.getElementById('pp-arquivo-info').innerHTML = !sis && ult && ult.usada
         ? `A planilha <b>${escHtml(ult.arquivo)}</b> já foi usada${usadas.length ? ` (ruas ${usadas.map(r => 'PP' + r).join(', ')})` : ''}. Para contar <b>outra rua</b> você pode mantê-la: <button onclick="ppManterPlanilha()" class="ml-1 px-3 py-1 rounded-lg text-xs font-semibold bg-tbx-navy text-white hover:opacity-90">Manter esta planilha</button><br><span class="text-slate-400">Ou suba uma planilha nova do sistema.</span>`
-        : sis ? `${escHtml(sis.arquivo)} · ${sis.linhas.length} posições na planilha · enviada em ${formatDateBR(sis.data)}${usadas.length ? ` · já contadas com ela: ${usadas.map(r => 'PP' + r).join(', ')}` : ''}` : 'Nenhuma planilha carregada.';
+        : sis ? `${escHtml(sis.arquivo)} · ${sis.linhas.filter(l => window.tbxPPExiste(l[0])).length} posições na planilha · enviada em ${formatDateBR(sis.data)}${usadas.length ? ` · já contadas com ela: ${usadas.map(r => 'PP' + r).join(', ')}` : ''}` : 'Nenhuma planilha carregada.';
+      ppAvisoForaCadastro(sis || ult);
       document.getElementById('pp-andamento').classList.toggle('hidden', !ativa);
       if (ativa) {
         const minha = ppEhMinha(ativa);
@@ -14805,6 +14820,20 @@
         else { const livre = [...sel.options].find(o => !o.disabled); if (livre) sel.value = livre.value; }
         ppRenderSkus();
       }
+    }
+
+    // Posições da planilha que NÃO existem no cadastro oficial: só aparecem em vermelho (não contam, não vão para inventário/relatório/indicador).
+    function ppAvisoForaCadastro(sis) {
+      let box = document.getElementById('pp-fora-cadastro');
+      const info = document.getElementById('pp-arquivo-info');
+      if (!box && info) { box = document.createElement('div'); box.id = 'pp-fora-cadastro'; info.parentNode.insertBefore(box, info.nextSibling); }
+      if (!box) return;
+      const fora = (sis ? sis.linhas : []).filter(l => !window.tbxPPExiste(l[0]));
+      if (!fora.length) { box.innerHTML = ''; return; }
+      box.innerHTML = `<div class="mt-3 rounded-xl border-2 border-rose-300 bg-rose-50 p-3">
+        <p class="text-sm font-bold text-rose-700"><i class="fa-solid fa-ban mr-1"></i>${fora.length} posição(ões) da planilha não existem no cadastro</p>
+        <p class="text-xs text-rose-700 mt-0.5">Ficam só marcadas aqui: não entram na contagem, no inventário, no relatório nem nos indicadores.</p>
+        <div class="mt-2 max-h-40 overflow-y-auto space-y-1">${fora.map(l => `<div class="flex flex-wrap items-center gap-2 text-xs"><span class="font-mono font-bold text-rose-700">${escHtml(l[0])}</span><span class="text-rose-600">${escHtml(l[1] || '')}${l[2] ? ' · ' + l[2] : ''}</span><span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold">${window.TBX_PP_MSG_NAO_EXISTE}</span></div>`).join('')}</div></div>`;
     }
 
     function ppRenderSkus() {
@@ -14843,7 +14872,8 @@
           ppSistemaTodos[selectedDeposito.nome] = { arquivo: file.name, data: new Date().toISOString(), linhas, assinatura: assin, usada: false };
           try { localStorage.setItem('tbx_pp_sistema', JSON.stringify(ppSistemaTodos)); }
           catch (e) { alert('Não consegui guardar a planilha: o espaço do navegador está cheio. Baixe um backup ("Baixar tudo") e apague dados antigos.'); return; }
-          ppMsg(`${linhas.length} posições carregadas` + (outras ? ` · ${outras} localização(ões) fora do padrão ignorada(s)` : '') + (repetidas ? ` · ${repetidas} posição(ões) repetida(s) (usei a primeira)` : '') + '.');
+          const nFora = linhas.filter(l => !window.tbxPPExiste(l[0])).length;
+          ppMsg(`${linhas.length - nFora} posições carregadas` + (nFora ? ` · ${nFora} posição(ões) NÃO existem no cadastro (em vermelho, fora do inventário)` : '') + (outras ? ` · ${outras} localização(ões) fora do padrão ignorada(s)` : '') + (repetidas ? ` · ${repetidas} posição(ões) repetida(s) (usei a primeira)` : '') + '.');
           ppRenderSetup();
         } catch (err) { ppMsg('Erro ao ler a planilha. Verifique o formato do arquivo.'); }
       };
@@ -14915,6 +14945,7 @@
       }).join('');
       document.getElementById('pp-lista').innerHTML = daCol.map(({ p, k }) => {
         const atual = k === s.atual, it = s.itens[p[0]], erro = ppErro(it, p);
+        if (!window.tbxPPExiste(p[0])) return `<button onclick="ppIr(${k})" title="${window.TBX_PP_MSG_NAO_EXISTE}" class="w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-left bg-rose-50 border-rose-400 text-rose-700 ${atual ? 'ring-2 ring-rose-500' : ''}"><span class="font-mono font-bold text-sm">${escHtml(p[0])}</span><span class="flex-1 text-xs font-bold">${window.TBX_PP_MSG_NAO_EXISTE}</span><i class="fa-solid fa-ban"></i></button>`;
         return `<button onclick="ppIr(${k})" class="w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-left transition-all ${atual ? 'bg-tbx-navy text-white border-tbx-navy shadow-lg' : erro ? 'bg-rose-50 border-rose-400 text-rose-700' : 'bg-white border-blue-100 opacity-40 hover:opacity-70'}">
           <span class="font-mono font-bold text-sm">${escHtml(p[0])}</span>
           <span class="flex-1 text-sm truncate ${atual ? 'text-white' : erro ? 'text-rose-700 font-semibold' : 'text-slate-600'}">${it ? (it.st === 'vazia' ? '<em>vazia</em>' : escHtml(it.sku) + ' · ' + it.qtd) : ''}${it && it.hist && it.hist.length ? ' <span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold">recontada</span>' : ''}</span>
@@ -14923,6 +14954,14 @@
       const foco = document.getElementById('pp-foco');
       if (!cur) {
         foco.innerHTML = `<div class="bg-white rounded-xl border border-emerald-200 shadow-sm p-6 text-center"><i class="fa-solid fa-circle-check text-3xl text-emerald-500 mb-2"></i><h3 class="text-base font-bold text-slate-800">Rua PP${s.rua} percorrida</h3><p class="text-sm text-slate-500 mt-1">Clique em Encerrar contagem para mandar o que foi contado para o inventário.</p><button onclick="ppAnterior()" class="mt-4 px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Voltar uma posição</button></div>`;
+        return;
+      }
+      if (!window.tbxPPExiste(cur[0])) {   // contagem antiga com posição fora do cadastro: só o marcador, sem registrar
+        foco.innerHTML = `<div class="bg-rose-50 rounded-xl border-2 border-rose-400 shadow-lg p-6"><p class="text-xs font-semibold text-rose-600 uppercase tracking-wider">Posição</p>
+          <h3 class="text-2xl font-extrabold text-rose-700 font-mono mt-1">${escHtml(cur[0])}</h3>
+          <p class="mt-2 text-sm font-bold text-rose-700"><i class="fa-solid fa-ban mr-1"></i>${window.TBX_PP_MSG_NAO_EXISTE}</p>
+          <p class="text-xs text-rose-600 mt-1">Não dá para registrar: não entra no inventário, no relatório nem nos indicadores.</p>
+          <div class="flex gap-3 mt-4"><button onclick="ppAnterior()" class="text-xs font-semibold text-slate-500 hover:underline">← posição anterior</button><button onclick="ppIr(${s.atual + 1})" class="text-xs font-semibold text-tbx-navy hover:underline">próxima posição →</button></div></div>`;
         return;
       }
       const it = s.itens[cur[0]], m = cur[0].match(PP_RE);
@@ -14977,6 +15016,7 @@
     function ppRegistrar(st, sku, qtd, relato) {
       const s = ppSessao(); if (!s) return;
       const cur = s.sis[s.atual]; if (!cur) return;
+      if (!window.tbxPPExiste(cur[0])) { alert(window.TBX_PP_MSG_NAO_EXISTE + ': ' + cur[0]); return; }
       const ant = s.itens[cur[0]];
       const hist = ant ? (ant.hist || []).concat({ st: ant.st, sku: ant.sku, qtd: ant.qtd, hora: ant.hora }) : [];
       s.itens[cur[0]] = { st, sku, qtd, hora: new Date().toISOString(), hist };
@@ -15062,7 +15102,7 @@
     // Encerrar: só o que foi contado vira inventário (comparação por SKU, como nos outros depósitos).
     function ppEncerrar(jaConfirmado) {
       const s = ppSessao(); if (!s) return;
-      const contadas = s.sis.filter(p => s.itens[p[0]]).sort((a, b) => ppCmp(a[0], b[0]));   // no relatório volta à ordem normal (a contagem é em zigue-zague)
+      const contadas = s.sis.filter(p => s.itens[p[0]] && window.tbxPPExiste(p[0])).sort((a, b) => ppCmp(a[0], b[0]));   // fora do cadastro nunca vai para o inventário · no relatório volta à ordem normal (a contagem é em zigue-zague)
       if (!contadas.length) { alert('Nada foi contado ainda.'); return; }
       if (!jaConfirmado && !confirm(`Encerrar o inventário da rua PP${s.rua}?\n\nVai para o inventário somente o que foi contado (${contadas.length} posição(ões)), e não a rua inteira.`)) return;
       const dadosSistema = [], contagemFisica = [], detalhes = [];
