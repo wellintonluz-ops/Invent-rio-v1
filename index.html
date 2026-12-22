@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261222-120000">
+  <meta name="tbx-versao" content="20261222-141500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -5032,8 +5032,9 @@
           <div class="p-5 space-y-3">
             <div class="text-xs font-bold text-slate-600">Endereço (posição) <span class="font-normal text-slate-400">· não muda: a divergência é desta posição</span>
               <div class="mt-1 w-full border border-slate-200 bg-slate-100 rounded-lg px-3 py-2 text-sm font-mono text-slate-700"><i class="fa-solid fa-lock mr-1.5 text-slate-400"></i>${esc(it.endereco) || '—'}</div></div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"><input id="almox-x-sisvazio" type="checkbox" ${it.sisVazio ? 'checked' : ''} onchange="almoxXMarca()" class="w-4 h-4">Posição vazia no <b>sistema</b></label>
+            <div class="grid grid-cols-1 ${it.inserido ? 'sm:grid-cols-2' : ''} gap-2">
+              ${it.inserido ? `<label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"><input id="almox-x-sisvazio" type="checkbox" ${it.sisVazio ? 'checked' : ''} onchange="almoxXMarca()" class="w-4 h-4">Posição vazia no <b>sistema</b></label>`
+                : `<input id="almox-x-sisvazio" type="checkbox" ${it.sisVazio ? 'checked' : ''} class="hidden">`}
               <label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"><input id="almox-x-fisvazio" type="checkbox" ${it.fisVazio ? 'checked' : ''} onchange="almoxXFisVazio()" class="w-4 h-4">Posição vazia no <b>físico</b></label></div>
             ${CAMPOS.filter(([k]) => k !== 'endereco').map(([k, r]) => `<label class="block text-xs font-bold text-slate-600">${r} <span class="font-normal text-slate-400">· no sistema: <b class="text-slate-600" ${k === 'qtd' ? 'id="almox-x-sisq"' : ''}>${esc(k === 'qtd' ? fmtQ(qSis(it)) : it[k]) || '—'}</b></span>
               <input id="almox-x-${k}" data-sem-corretor spellcheck="false" ${k === 'qtd' ? 'type="number" step="any" inputmode="decimal"' : ''} value="${esc(f[k] != null ? f[k] : it[k])}" oninput="almoxXMarca()" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm ${k === 'descricao' ? '' : 'font-mono'}"></label>`).join('')}
@@ -5632,8 +5633,9 @@
           <div class="p-5 space-y-3">
             <div class="text-xs font-bold text-slate-600">Endereço (posição) <span class="font-normal text-slate-400">· não muda: a divergência é desta posição</span>
               <div class="mt-1 w-full border border-slate-200 bg-slate-100 rounded-lg px-3 py-2 text-sm font-mono text-slate-700"><i class="fa-solid fa-lock mr-1.5 text-slate-400"></i>${esc(it.endereco) || '—'}</div></div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"><input id="eps-x-sisvazio" type="checkbox" ${it.sisVazio ? 'checked' : ''} onchange="epsXMarca()" class="w-4 h-4">Posição vazia no <b>sistema</b></label>
+            <div class="grid grid-cols-1 ${it.inserido ? 'sm:grid-cols-2' : ''} gap-2">
+              ${it.inserido ? `<label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"><input id="eps-x-sisvazio" type="checkbox" ${it.sisVazio ? 'checked' : ''} onchange="epsXMarca()" class="w-4 h-4">Posição vazia no <b>sistema</b></label>`
+                : `<input id="eps-x-sisvazio" type="checkbox" ${it.sisVazio ? 'checked' : ''} class="hidden">`}
               <label class="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"><input id="eps-x-fisvazio" type="checkbox" ${it.fisVazio ? 'checked' : ''} onchange="epsXFisVazio()" class="w-4 h-4">Posição vazia no <b>físico</b></label></div>
             ${CAMPOS.filter(([k]) => k !== 'endereco').map(([k, r]) => `<label class="block text-xs font-bold text-slate-600">${r} <span class="font-normal text-slate-400">· no sistema: <b class="text-slate-600" ${k === 'qtd' ? 'id="eps-x-sisq"' : ''}>${esc(k === 'qtd' ? fmtQ(qSis(it)) : it[k]) || '—'}</b></span>
               <input id="eps-x-${k}" data-sem-corretor spellcheck="false" ${k === 'qtd' ? 'type="number" step="any" inputmode="decimal"' : ''} value="${esc(f[k] != null ? f[k] : it[k])}" oninput="epsXMarca()" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm ${k === 'descricao' ? '' : 'font-mono'}"></label>`).join('')}
