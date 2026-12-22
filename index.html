@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261222-154500">
+  <meta name="tbx-versao" content="20261222-160500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4850,8 +4850,7 @@
             <input id="almox-arq" type="file" accept=".xlsx,.xls,.csv" multiple class="hidden" onchange="almoxArquivos(this)"></label>
           ${arqs.length ? `<div class="mt-3 flex flex-wrap gap-2">${arqs.map(a => `<span class="px-2.5 py-1 rounded-full text-xs font-semibold ${a.erro ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}"><i class="fa-solid ${a.erro ? 'fa-triangle-exclamation' : 'fa-file-circle-check'} mr-1"></i>${esc(a.nome)} · ${a.erro ? esc(a.erro) : a.n + ' produto(s)'}</span>`).join('')}</div>` : ''}
           <div id="almox-previa" class="mt-4"></div>
-          <div class="mt-4 pt-4 border-t border-slate-200 flex flex-wrap items-center gap-3"><p class="text-xs text-slate-500 flex-1 min-w-[220px]">Não tem o arquivo do sistema? Comece sem lista e vá <b>inserindo as posições</b> durante a contagem.</p>
-            <button onclick="almoxComecar(true)" class="px-4 py-2 rounded-lg text-sm font-bold border border-tbx-navy text-tbx-navy hover:bg-blue-50"><i class="fa-solid fa-plus mr-1"></i>Começar sem lista</button></div>`)}</div>`;
+          `)}</div>`;
       }
 
       // Lê a planilha de estoque do sistema: cabeçalho Código · Código de origem · Descrição · Depósito · Endereço · Unidade · Estoque de Segurança · Quantidade · Tipo
@@ -5195,6 +5194,7 @@
       window.almoxEscolherTipo = k => { tipoSel = k; previa = null; tela = 'colar'; render(); };
       window.almoxPrevia = () => { const box = $('almox-previa'); if (box) box.innerHTML = previa ? htmlPrevia(previa) : ''; };
       window.almoxComecar = semLista => {
+        semLista = false;   // "começar sem lista" foi retirado: sempre precisa do arquivo do sistema
         if (!semLista && (!previa || !previa.itens.length)) return;
         if (semLista && previa && previa.itens.length && !confirm('Você subiu o arquivo do sistema. Começar SEM ele (só inserindo posições)?')) return;
         if (semLista) previa = { itens: [] };
