@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261222-150000">
+  <meta name="tbx-versao" content="20261222-153000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4842,7 +4842,7 @@
 
       function htmlColar() {
         const arqs = previa && previa.arquivos ? previa.arquivos : [];
-        return `<div class="max-w-5xl space-y-5">${cartao(`${btnVoltar("almoxIr('tipo')")}
+        return `<div class="w-full max-w-[1600px] space-y-5">${cartao(`${btnVoltar("almoxIr('tipo')")}
           <div class="flex flex-wrap items-baseline gap-2 mt-3"><h3 class="text-base font-bold text-slate-800">Suba o arquivo de estoque do sistema</h3><span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-tbx-navy">${esc(TIPOS[tipoSel])}</span></div>
           <p class="text-xs text-slate-500 mt-1">Exporte o estoque do sistema em Excel (ex.: <b>estoque_…_Almox.Interno.xlsx</b>, <b>…_Almox.PortaPallet.xlsx</b>, <b>…_Almox.Blocado.xlsx</b>) e suba aqui. Pode subir <b>mais de um arquivo</b> de uma vez. Ficam só <b>Código, Descrição, Endereço e Quantidade</b>, que são os dados do sistema para a contagem.</p>
           <label class="mt-4 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-tbx-navy/40 hover:border-tbx-navy hover:bg-blue-50/40 p-6 cursor-pointer text-center">
@@ -4939,7 +4939,7 @@
         const c = contas(inv), pct = c.total ? Math.round((c.total - c.pend) / c.total * 100) : 0, prox = proximaPend(inv);
         const chip = (k, txt, n) => `<button onclick="almoxFiltro('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${filtro === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-300'}">${txt} (${n})</button>`;
         const linhas = inv.itens.map((it, i) => linhaVisivel(it, i) ? htmlLinha(it, i, i === prox) : '').join('');
-        return `<div class="max-w-6xl space-y-4">
+        return `<div class="w-full max-w-[1600px] space-y-4">
           ${cartao(`<div class="flex flex-wrap items-start gap-3">
             <div class="flex-1 min-w-[240px]"><p class="text-base font-bold text-slate-800">${esc(TIPOS[inv.tipo])}</p>
               <p class="text-xs text-slate-500 mt-0.5">Responsável ${esc(inv.nome)} (${esc(inv.login)}) · começou ${dt(inv.inicio)} às ${hr(inv.inicio)}</p></div>
@@ -4994,7 +4994,7 @@
             <td class="${td}"><button onclick="almoxVer('${inv.id}')" title="Abrir este inventário" class="text-slate-400 hover:text-tbx-navy"><i class="fa-solid fa-eye"></i></button></td></tr>`;
         })).join('');
         const nCol = listaAba === 'almox' ? 11 : 10;
-        return `<div class="max-w-7xl space-y-5">${cartao(`${btnVoltar('almoxInicio()')}
+        return `<div class="w-full max-w-[1600px] space-y-5">${cartao(`${btnVoltar('almoxInicio()')}
           <div class="flex flex-wrap items-center gap-2 mt-3">${aba('almox', 'Visualizar almoxarifado', 'fa-box-archive')}${aba('blocado', 'Visualizar blocado (EPS)', 'fa-cubes-stacked')}</div>
           ${listaAba === 'almox' ? `<div class="flex flex-wrap items-center gap-2 mt-3"><span class="text-xs font-bold text-slate-500">Filtro:</span>${chip('todos', 'Todos')}${chip('interno', 'Interno')}${chip('externo', 'Externo')}</div>` : ''}
           ${andamento.length ? `<div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-1.5"><p class="text-xs font-bold text-amber-800 uppercase">Em andamento</p>${andamento.map(inv => `<div class="flex flex-wrap items-center gap-2 text-xs"><b>${esc(TIPOS[inv.tipo] || inv.tipo)}</b><span class="text-slate-600">${esc(inv.nome)} · começou ${dt(inv.inicio)} às ${hr(inv.inicio)}</span><span class="flex-1"></span>${inv.login === u.login ? `<button onclick="almoxContinuar('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white">Continuar</button>` : ''}<button onclick="almoxVer('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border border-slate-300 text-slate-600">Ver</button></div>`).join('')}</div>` : ''}
