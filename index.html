@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261221-165000">
+  <meta name="tbx-versao" content="20261222-090000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -16311,5 +16311,53 @@
     })();
     /* PROCEDIMENTOS-FIM */
   </script>
+<script>
+/* PENDÊNCIAS PISCANDO (só murilo.h): o item do menu pisca quando tem pendência.
+   · Checklist porta-palete: posição com irregularidade sem documento (RNC/Orientação) ou turno não feito / sem registro ainda não lido no Mural
+   · Controle de Inventário: divergência em "A validar" (validação + RNC) ou relato pendente
+   · Logo Grupo TBX (menu → Treinamento): R.N.C aguardando */
+(function () {
+  const st = document.createElement('style');
+  st.textContent = '@keyframes tbxPisca{0%,100%{background:rgba(251,191,36,.08);box-shadow:none}50%{background:rgba(251,191,36,.35);box-shadow:inset 0 0 0 1px rgba(251,191,36,.9)}}' +
+    '.tbx-pisca{animation:tbxPisca 1.2s ease-in-out infinite;position:relative}.tbx-pisca-n{position:absolute;right:10px;top:50%;transform:translateY(-50%);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#f59e0b;color:#0f172a;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center}';
+  document.head.appendChild(st);
+  const ler = k => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const souMurilo = () => { try { const s = window.usrSessao && usrSessao(); return !!(s && s.login === 'murilo.h'); } catch (e) { return false; } };
+  function contar() {
+    const r = { ck: 0, val: 0, rnc: 0 };
+    try {
+      r.ck = ler('tbx_ppck').reduce((n, c) => n + (c.itens || []).filter(it => !it.doc).length, 0);
+      const lidas = new Set(ler('tbx_mural_lidas').filter(x => x && x.login === 'murilo.h').map(x => x.msg));
+      r.ck += (window.tbxPpckAvisos ? tbxPpckAvisos() : []).filter(a => !lidas.has(a.id)).length;
+    } catch (e) {}
+    try {
+      (typeof inventarios !== 'undefined' ? inventarios : []).filter(inv => inv.status === 'divergente' && !inv.semValidacao).forEach(inv => {
+        construirLinhasComparativas(inv.tentativas, inv.dadosSistema, inv.desconsideradas).filter(l => l.status === 'divergente')
+          .forEach(l => { if (!(l.desconsiderada || (inv.validacoes && inv.validacoes[l.sku] && cnRncDe(inv, l.sku)))) r.val++; });
+      });
+      r.val += relLer().filter(x => !(x.status === 'recusada' || (x.status === 'validada' && !!x.rnc))).length;
+    } catch (e) {}
+    try { r.rnc = ler('tbx_rnc_aguardando').filter(x => x.status === 'aguardando').length; } catch (e) {}
+    return r;
+  }
+  function marca(el, n, dica) {
+    if (!el) return;
+    let b = el.querySelector(':scope > .tbx-pisca-n');
+    if (n > 0) { el.classList.add('tbx-pisca'); if (!b) { b = document.createElement('span'); b.className = 'tbx-pisca-n sidebar-label'; el.appendChild(b); } b.textContent = n > 99 ? '99+' : n; el.title = dica + ': ' + n; }
+    else { el.classList.remove('tbx-pisca'); if (b) b.remove(); if (el.title && el.title.indexOf(dica) === 0) el.title = ''; }
+  }
+  function atualizar() {
+    const ok = souMurilo(), c = ok ? contar() : { ck: 0, val: 0, rnc: 0 };
+    marca(document.getElementById('nav-checklist-pp'), c.ck, 'Pendências do checklist');
+    marca(document.getElementById('nav-controle-novo'), c.val, 'Divergências a validar / RNC');
+    marca(document.getElementById('logo-tbx'), c.rnc, 'R.N.C aguardando (Treinamento → R.N.C)');
+  }
+  window.tbxPiscaAtualizar = atualizar;
+  let t = null; const agendar = () => { clearTimeout(t); t = setTimeout(atualizar, 800); };
+  try { if (window.TBXArmazem && TBXArmazem.observar) TBXArmazem.observar(k => { if (/^(tbx_ppck$|tbx_mural_lidas$|tbx_rnc_aguardando$|tbx_inventarios$|tbx_div_relatos$|tbx_cn_)/.test(String(k))) agendar(); }); } catch (e) {}
+  window.addEventListener('storage', agendar);
+  setInterval(atualizar, 30000); setTimeout(atualizar, 3000);
+})();
+</script>
 </body>
 </html>
