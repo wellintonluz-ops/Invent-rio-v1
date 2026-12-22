@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261222-141500">
+  <meta name="tbx-versao" content="20261222-143000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4918,12 +4918,19 @@
       function htmlLinha(it, i, proxima) {
         const s = it.st ? ST[it.st] : null;
         const bt = (st, txt, cor) => `<button onclick="almoxMarcar(${i}, '${st}')" title="${st === 'ok' ? 'Código, descrição, endereço e quantidade estão corretos' : st === 'nc' ? 'Não contado' : 'Algo está divergente'}" class="w-11 h-9 rounded-lg text-sm font-black border transition ${it.st === st ? cor + ' text-white border-transparent' : 'bg-white text-slate-500 border-slate-300 hover:border-slate-500'}">${txt}</button>`;
-        const corr = it.st === 'x' && it.fis ? `<div class="col-span-12 order-last text-[11px] text-rose-700 bg-rose-50 rounded px-2 py-1 mt-1">${(it.campos || []).map(k => `<b>${CAMPOS.find(c => c[0] === k)[1]}:</b> ${esc(k === 'qtd' ? fmtQ(qSis(it)) : it[k])} → <b>${esc(k === 'qtd' ? fmtQ(it.fis[k]) : it.fis[k])}</b>`).join(' · ')}${it.obs ? ` · <i>${esc(it.obs)}</i>` : ''}</div>` : '';
+        // Sistema x físico lado a lado: o valor que mudou aparece riscado (sistema) com o físico embaixo, em vermelho
+        const mudou = k => it.st === 'x' && it.fis && (it.campos || []).includes(k);
+        const cel = (k, v) => mudou(k) ? `<span class="line-through text-slate-400">${esc(v) || '—'}</span><div class="font-bold text-rose-700">${esc(it.fis[k]) || '—'}</div>` : esc(v);
+        const qS = qSis(it), qF = it.st === 'ok' ? qS : it.st === 'x' ? (mudou('qtd') ? Number(it.fis.qtd) || 0 : qS) : null, dif = qF == null ? 0 : qF - qS;
+        const fisHtml = qF == null ? `<span class="text-slate-300">${it.st === 'nc' ? 'não contado' : '—'}</span>`
+          : `<span class="${dif ? 'text-rose-700' : 'text-emerald-700'}">${fmtQ(qF)}</span>${dif ? `<div class="text-[10px] font-bold text-rose-600">${dif > 0 ? '+' : ''}${fmtQ(dif)}</div>` : ''}`;
+        const corr = '';
         return `<div id="almox-l-${i}" class="grid grid-cols-12 items-center gap-x-2 gap-y-1 px-3 py-2 border-b border-slate-100 ${s ? s[1] : ''} ${proxima ? 'ring-2 ring-inset ring-tbx-navy' : ''}">
-          <div class="col-span-6 md:col-span-2 font-mono text-xs font-bold text-slate-800 break-all">${esc(it.codigo)}</div>
-          <div class="col-span-6 md:col-span-2 md:order-3 font-mono text-xs text-slate-600 text-right md:text-left">${esc(it.endereco)}</div>
-          <div class="col-span-9 md:col-span-4 md:order-2 text-xs text-slate-600">${esc(it.descricao)}${selos(it) ? `<div class="mt-0.5">${selos(it)}</div>` : ''}</div>
-          <div class="col-span-3 md:col-span-1 md:order-4 text-right text-base font-black text-slate-800">${fmtQ(qSis(it))}</div>
+          <div class="col-span-6 md:col-span-2 font-mono text-xs font-bold text-slate-800 break-all">${cel('codigo', it.codigo)}</div>
+          <div class="col-span-6 md:col-span-2 md:order-3 font-mono text-xs text-slate-600 text-right md:text-left">${cel('endereco', it.endereco)}</div>
+          <div class="col-span-12 md:col-span-3 md:order-2 text-xs text-slate-600">${cel('descricao', it.descricao)}${selos(it) ? `<div class="mt-0.5">${selos(it)}</div>` : ''}</div>
+          <div class="col-span-6 md:col-span-1 md:order-4 text-right text-base font-black text-slate-800"><span class="md:hidden text-[10px] font-bold text-slate-400 mr-1">SISTEMA</span>${fmtQ(qS)}</div>
+          <div class="col-span-6 md:col-span-1 md:order-4 text-right text-base font-black"><span class="md:hidden text-[10px] font-bold text-slate-400 mr-1">FÍSICO</span>${fisHtml}</div>
           <div class="col-span-12 md:col-span-3 md:order-5 flex justify-end gap-1.5">${it.inserido ? `<button onclick="almoxTirarInserida(${i})" title="Apagar esta posição inserida" class="w-9 h-9 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash-can"></i></button>` : ''}${bt('ok', 'OK', 'bg-emerald-600')}${bt('nc', 'NC', 'bg-slate-600')}${bt('x', 'X', 'bg-rose-600')}</div>
           ${corr}</div>`;
       }
@@ -4947,7 +4954,7 @@
               <input id="almox-busca" value="${esc(busca)}" oninput="almoxBuscar(this.value)" placeholder="Buscar código, endereço ou descrição" class="ml-auto w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-1.5 text-xs">
             </div>
             <div class="hidden md:grid grid-cols-12 gap-x-2 px-3 py-2 text-[10px] font-bold uppercase text-slate-500 bg-slate-50 border-b border-slate-200">
-              <div class="col-span-2">Código</div><div class="col-span-4">Descrição</div><div class="col-span-2">Endereço</div><div class="col-span-1 text-right">QTD</div><div class="col-span-3 text-right pr-1">OK · NC · X</div></div>
+              <div class="col-span-2">Código</div><div class="col-span-3">Descrição</div><div class="col-span-2">Endereço</div><div class="col-span-1 text-right">QTD sistema</div><div class="col-span-1 text-right">QTD físico</div><div class="col-span-3 text-right pr-1">OK · NC · X</div></div>
             <div id="almox-linhas">${linhas || `<p class="p-6 text-center text-xs text-slate-400">${inv.itens.length ? 'Nenhum produto neste filtro.' : 'Nenhuma posição ainda. Use <b>Inserir posição</b>.'}</p>`}</div>
           </div></div>`;
       }
@@ -5519,12 +5526,19 @@
       function htmlLinha(it, i, proxima) {
         const s = it.st ? ST[it.st] : null;
         const bt = (st, txt, cor) => `<button onclick="epsMarcar(${i}, '${st}')" title="${st === 'ok' ? 'Código, descrição, endereço e quantidade estão corretos' : st === 'nc' ? 'Não contado' : 'Algo está divergente'}" class="w-11 h-9 rounded-lg text-sm font-black border transition ${it.st === st ? cor + ' text-white border-transparent' : 'bg-white text-slate-500 border-slate-300 hover:border-slate-500'}">${txt}</button>`;
-        const corr = it.st === 'x' && it.fis ? `<div class="col-span-12 order-last text-[11px] text-rose-700 bg-rose-50 rounded px-2 py-1 mt-1">${(it.campos || []).map(k => `<b>${CAMPOS.find(c => c[0] === k)[1]}:</b> ${esc(k === 'qtd' ? fmtQ(qSis(it)) : it[k])} → <b>${esc(k === 'qtd' ? fmtQ(it.fis[k]) : it.fis[k])}</b>`).join(' · ')}${it.obs ? ` · <i>${esc(it.obs)}</i>` : ''}</div>` : '';
+        // Sistema x físico lado a lado: o valor que mudou aparece riscado (sistema) com o físico embaixo, em vermelho
+        const mudou = k => it.st === 'x' && it.fis && (it.campos || []).includes(k);
+        const cel = (k, v) => mudou(k) ? `<span class="line-through text-slate-400">${esc(v) || '—'}</span><div class="font-bold text-rose-700">${esc(it.fis[k]) || '—'}</div>` : esc(v);
+        const qS = qSis(it), qF = it.st === 'ok' ? qS : it.st === 'x' ? (mudou('qtd') ? Number(it.fis.qtd) || 0 : qS) : null, dif = qF == null ? 0 : qF - qS;
+        const fisHtml = qF == null ? `<span class="text-slate-300">${it.st === 'nc' ? 'não contado' : '—'}</span>`
+          : `<span class="${dif ? 'text-rose-700' : 'text-emerald-700'}">${fmtQ(qF)}</span>${dif ? `<div class="text-[10px] font-bold text-rose-600">${dif > 0 ? '+' : ''}${fmtQ(dif)}</div>` : ''}`;
+        const corr = '';
         return `<div id="eps-l-${i}" class="grid grid-cols-12 items-center gap-x-2 gap-y-1 px-3 py-2 border-b border-slate-100 ${s ? s[1] : ''} ${proxima ? 'ring-2 ring-inset ring-tbx-navy' : ''}">
-          <div class="col-span-6 md:col-span-2 font-mono text-xs font-bold text-slate-800 break-all">${esc(it.codigo)}</div>
-          <div class="col-span-6 md:col-span-2 md:order-3 font-mono text-xs text-slate-600 text-right md:text-left">${esc(it.endereco)}</div>
-          <div class="col-span-9 md:col-span-4 md:order-2 text-xs text-slate-600">${esc(it.descricao)}${selos(it) ? `<div class="mt-0.5">${selos(it)}</div>` : ''}</div>
-          <div class="col-span-3 md:col-span-1 md:order-4 text-right text-base font-black text-slate-800">${fmtQ(qSis(it))}</div>
+          <div class="col-span-6 md:col-span-2 font-mono text-xs font-bold text-slate-800 break-all">${cel('codigo', it.codigo)}</div>
+          <div class="col-span-6 md:col-span-2 md:order-3 font-mono text-xs text-slate-600 text-right md:text-left">${cel('endereco', it.endereco)}</div>
+          <div class="col-span-12 md:col-span-3 md:order-2 text-xs text-slate-600">${cel('descricao', it.descricao)}${selos(it) ? `<div class="mt-0.5">${selos(it)}</div>` : ''}</div>
+          <div class="col-span-6 md:col-span-1 md:order-4 text-right text-base font-black text-slate-800"><span class="md:hidden text-[10px] font-bold text-slate-400 mr-1">SISTEMA</span>${fmtQ(qS)}</div>
+          <div class="col-span-6 md:col-span-1 md:order-4 text-right text-base font-black"><span class="md:hidden text-[10px] font-bold text-slate-400 mr-1">FÍSICO</span>${fisHtml}</div>
           <div class="col-span-12 md:col-span-3 md:order-5 flex justify-end gap-1.5">${it.inserido ? `<button onclick="epsTirarInserida(${i})" title="Apagar esta posição inserida" class="w-9 h-9 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash-can"></i></button>` : ''}${bt('ok', 'OK', 'bg-emerald-600')}${bt('nc', 'NC', 'bg-slate-600')}${bt('x', 'X', 'bg-rose-600')}</div>
           ${corr}</div>`;
       }
@@ -5548,7 +5562,7 @@
               <input id="eps-busca" value="${esc(busca)}" oninput="epsBuscar(this.value)" placeholder="Buscar código, endereço ou descrição" class="ml-auto w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-1.5 text-xs">
             </div>
             <div class="hidden md:grid grid-cols-12 gap-x-2 px-3 py-2 text-[10px] font-bold uppercase text-slate-500 bg-slate-50 border-b border-slate-200">
-              <div class="col-span-2">Código</div><div class="col-span-4">Descrição</div><div class="col-span-2">Endereço</div><div class="col-span-1 text-right">QTD</div><div class="col-span-3 text-right pr-1">OK · NC · X</div></div>
+              <div class="col-span-2">Código</div><div class="col-span-3">Descrição</div><div class="col-span-2">Endereço</div><div class="col-span-1 text-right">QTD sistema</div><div class="col-span-1 text-right">QTD físico</div><div class="col-span-3 text-right pr-1">OK · NC · X</div></div>
             <div id="eps-linhas">${linhas || `<p class="p-6 text-center text-xs text-slate-400">${inv.itens.length ? 'Nenhum produto neste filtro.' : 'Nenhuma posição ainda. Use <b>Inserir posição</b>.'}</p>`}</div>
           </div></div>`;
       }
