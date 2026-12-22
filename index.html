@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261222-144500">
+  <meta name="tbx-versao" content="20261222-150000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4960,26 +4960,49 @@
           </div></div>`;
       }
 
+      // Visualização igual à do inventário normal: todos os produtos dos inventários numa tabela só.
+      // Duas opções separadas (Almoxarifado / Blocado) e, no almoxarifado, filtro Interno/Externo.
+      let listaAba = 'almox', listaTipo = 'todos';
+      window.almoxListaAba = v => { listaAba = v; render(); };
+      window.almoxListaTipo = v => { listaTipo = v; render(); };
       function htmlLista() {
-        const l = todos(), u = eu();
-        const tag = inv => inv.status === 'finalizado' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Finalizado</span>'
-          : inv.status === 'abandonado' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700">Abandonado (salvo)</span>'
-          : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Em andamento</span>';
-        // Almoxarifado (interno/externo) e Blocado (EPS) são coisas diferentes: cada um na sua tabela
-        const tabela = (l, titulo, icone, vazio) => `<h3 class="text-base font-bold text-slate-800 mt-6 first:mt-3"><i class="fa-solid ${icone} text-slate-500 mr-2"></i>${titulo} <span class="text-xs font-normal text-slate-400">(${l.length})</span></h3>
-          ${l.length ? `<div class="overflow-x-auto mt-4"><table class="w-full text-xs"><thead><tr class="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200">
-            <th class="py-2 pr-3">Almoxarifado</th><th class="py-2 pr-3">Responsável</th><th class="py-2 pr-3">Data</th><th class="py-2 pr-3">Início</th><th class="py-2 pr-3">Fim</th><th class="py-2 pr-3">Duração</th>
-            <th class="py-2 pr-3 text-right">Itens</th><th class="py-2 pr-3 text-right">OK</th><th class="py-2 pr-3 text-right">NC</th><th class="py-2 pr-3 text-right">X</th><th class="py-2 pr-3">Situação</th><th></th></tr></thead>
-            <tbody>${l.map(inv => { const c = contas(inv); return `<tr class="border-b border-slate-100 hover:bg-slate-50">
-              <td class="py-2 pr-3 font-bold text-slate-700">${esc(TIPOS[inv.tipo] || inv.tipo)}</td><td class="py-2 pr-3">${esc(inv.nome)}<br><span class="text-[10px] text-slate-400 font-mono">${esc(inv.login)}</span></td>
-              <td class="py-2 pr-3">${dt(inv.inicio)}</td><td class="py-2 pr-3">${hr(inv.inicio)}</td><td class="py-2 pr-3">${inv.fim ? hr(inv.fim) : '—'}</td><td class="py-2 pr-3">${inv.fim ? dur(inv.inicio, inv.fim) : '—'}</td>
-              <td class="py-2 pr-3 text-right font-bold">${c.total}</td><td class="py-2 pr-3 text-right text-emerald-700 font-bold">${c.ok}</td><td class="py-2 pr-3 text-right text-slate-600 font-bold">${c.nc}</td><td class="py-2 pr-3 text-right text-rose-700 font-bold">${c.x}</td>
-              <td class="py-2 pr-3">${tag(inv)}</td>
-              <td class="py-2 text-right whitespace-nowrap">${inv.status === 'andamento' && inv.login === u.login ? `<button onclick="almoxContinuar('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white mr-1">Continuar</button>` : ''}<button onclick="almoxVer('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border border-slate-300 text-slate-700 hover:bg-white">Ver</button></td></tr>`; }).join('')}</tbody></table></div>`
-          : `<p class="text-sm text-slate-400 mt-4">${vazio}</p>`}`;
-        return `<div class="max-w-6xl space-y-5">${cartao(`${btnVoltar('almoxInicio()')}
-          ${tabela(todos().filter(x => x.tipo !== 'blocado'), 'Inventários do almoxarifado', 'fa-list-check', 'Nenhum inventário do almoxarifado ainda.')}
-          ${tabela(todos().filter(x => x.tipo === 'blocado'), 'Inventários do blocado (EPS)', 'fa-cubes-stacked', 'Nenhum inventário do blocado ainda.')}`)}</div>`;
+        const u = eu();
+        const doGrupo = todos().filter(x => listaAba === 'blocado' ? x.tipo === 'blocado' : x.tipo !== 'blocado');
+        const vis = doGrupo.filter(x => listaAba === 'blocado' || listaTipo === 'todos' || x.tipo === listaTipo);
+        const andamento = vis.filter(x => x.status === 'andamento');
+        const feitos = vis.filter(x => x.status !== 'andamento').sort((x, y) => new Date(y.fim || y.inicio) - new Date(x.fim || x.inicio));
+        const aba = (k, txt, ic) => `<button onclick="almoxListaAba('${k}')" class="px-4 py-2 rounded-lg text-sm font-bold border-2 ${listaAba === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-200 hover:border-tbx-navy'}"><i class="fa-solid ${ic} mr-1.5"></i>${txt}</button>`;
+        const chip = (k, txt) => `<button onclick="almoxListaTipo('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${listaTipo === k ? 'bg-tbx-navy text-white border-tbx-navy' : 'bg-white text-slate-600 border-slate-300'}">${txt}</button>`;
+        const th = 'py-2.5 px-3 text-center';
+        const linhas = feitos.flatMap(inv => inv.itens.map(it => {
+          const mud = k => it.st === 'x' && it.fis && (it.campos || []).includes(k);
+          const f = k => mud(k) ? it.fis[k] : it[k];
+          const qS = qSis(it), temFis = it.st === 'ok' || it.st === 'x', qF = it.st === 'x' && mud('qtd') ? Number(it.fis.qtd) || 0 : qS;
+          const quando = inv.fim || inv.inicio, td = 'py-2 px-3 text-center';
+          const prod = (cod, desc, dest) => `<div class="font-mono text-xs font-bold ${dest ? 'text-rose-700' : 'text-slate-800'}">${esc(cod) || '—'}</div><div class="text-[11px] ${dest ? 'text-rose-600' : 'text-slate-500'}">${esc(desc) || ''}</div>`;
+          const sts = it.st ? `<span class="px-2 py-0.5 rounded text-[11px] font-black text-white ${ST[it.st][3]}">${ST[it.st][0]}</span>` : '<span class="text-[11px] text-amber-700 font-bold">Pendente</span>';
+          return `<tr class="hover:bg-slate-50">
+            <td class="${td} whitespace-nowrap">${dt(quando)}</td><td class="${td} whitespace-nowrap">${hr(quando)}</td>
+            ${listaAba === 'almox' ? `<td class="${td} text-xs whitespace-nowrap">${esc((TIPOS[inv.tipo] || '').replace('Almoxarifado ', ''))}</td>` : ''}
+            <td class="${td} font-mono text-xs whitespace-nowrap ${mud('endereco') ? 'text-rose-700 font-bold' : ''}">${esc(f('endereco')) || '—'}${mud('endereco') ? `<div class="text-[10px] font-normal text-slate-400 line-through">${esc(it.endereco)}</div>` : ''}</td>
+            <td class="${td}">${temFis ? prod(f('codigo'), f('descricao'), mud('codigo') || mud('descricao')) : '<span class="text-slate-300">—</span>'}</td>
+            <td class="${td} font-black ${temFis && qF !== qS ? 'text-rose-700' : ''}">${temFis ? fmtQ(qF) : '<span class="text-slate-300">—</span>'}</td>
+            <td class="${td}">${prod(it.codigo, it.descricao, false)}</td>
+            <td class="${td} font-black">${fmtQ(qS)}</td>
+            <td class="${td} text-xs">${esc(inv.nome)}</td>
+            <td class="${td}">${sts}</td>
+            <td class="${td}"><button onclick="almoxVer('${inv.id}')" title="Abrir este inventário" class="text-slate-400 hover:text-tbx-navy"><i class="fa-solid fa-eye"></i></button></td></tr>`;
+        })).join('');
+        const nCol = listaAba === 'almox' ? 11 : 10;
+        return `<div class="max-w-7xl space-y-5">${cartao(`${btnVoltar('almoxInicio()')}
+          <div class="flex flex-wrap items-center gap-2 mt-3">${aba('almox', 'Visualizar almoxarifado', 'fa-box-archive')}${aba('blocado', 'Visualizar blocado (EPS)', 'fa-cubes-stacked')}</div>
+          ${listaAba === 'almox' ? `<div class="flex flex-wrap items-center gap-2 mt-3"><span class="text-xs font-bold text-slate-500">Filtro:</span>${chip('todos', 'Todos')}${chip('interno', 'Interno')}${chip('externo', 'Externo')}</div>` : ''}
+          ${andamento.length ? `<div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-1.5"><p class="text-xs font-bold text-amber-800 uppercase">Em andamento</p>${andamento.map(inv => `<div class="flex flex-wrap items-center gap-2 text-xs"><b>${esc(TIPOS[inv.tipo] || inv.tipo)}</b><span class="text-slate-600">${esc(inv.nome)} · começou ${dt(inv.inicio)} às ${hr(inv.inicio)}</span><span class="flex-1"></span>${inv.login === u.login ? `<button onclick="almoxContinuar('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white">Continuar</button>` : ''}<button onclick="almoxVer('${inv.id}')" class="px-3 py-1 rounded-lg text-xs font-bold border border-slate-300 text-slate-600">Ver</button></div>`).join('')}</div>` : ''}
+          <div class="overflow-x-auto mt-4 rounded-lg border border-blue-100"><table class="w-full text-left text-sm">
+            <thead class="bg-blue-50/70 border-b border-blue-100 text-xs font-semibold uppercase text-slate-500"><tr>
+              <th class="${th}">Data</th><th class="${th}">Hora</th>${listaAba === 'almox' ? `<th class="${th}">Almoxarifado</th>` : ''}<th class="${th}">Posição</th><th class="${th}">Produto Físico</th><th class="${th}">Quantidade Físico</th>
+              <th class="${th}">Produto Sistema</th><th class="${th}">Quantidade Sistema</th><th class="${th}">Responsável</th><th class="${th}">STS</th><th class="${th}"></th></tr></thead>
+            <tbody class="divide-y divide-blue-50">${linhas || `<tr><td colspan="${nCol}" class="py-10 text-center text-slate-400 text-sm">Nenhum inventário ${listaAba === 'blocado' ? 'do blocado' : 'do almoxarifado'} finalizado ainda.</td></tr>`}</tbody></table></div>`)}</div>`;
       }
 
       function htmlDetalhe(inv) {
