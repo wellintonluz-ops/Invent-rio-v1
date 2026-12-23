@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261223-110000">
+  <meta name="tbx-versao" content="20261223-111000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -4479,7 +4479,8 @@
       window.tbxModo = function () {
         const okT = pode(), okI = podeInd(), c = $('logo-chevron'); if (c) c.classList.toggle('hidden', !(okT || okI));
         const aT = aberto('treino-overlay'), aI = aberto('ind-overlay');
-        if (aT && !okT && !rncModo) tbxIrInventario();
+        const proc = (() => { const o = $('treino-overlay'); return !!(o && o.classList.contains('proc-modo')); })();   // Procedimentos (ver e imprimir) é para todos: não fecha
+        if (aT && !okT && !rncModo && !proc) tbxIrInventario();
         if (aI && !okI) tbxIrInventario();
         const m = sessionStorage.getItem(MODO);
         if (m && window.USR && ((m === 'treinamento' && !okT) || (m === 'indicadores' && !okI))) sessionStorage.removeItem(MODO);
