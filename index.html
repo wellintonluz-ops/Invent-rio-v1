@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-113000">
+  <meta name="tbx-versao" content="20261228-114500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -9669,6 +9669,9 @@
     // Linha do tempo do relato (hist): cada passo com quem e quando. Os relatos antigos (sem hist) têm a linha do tempo montada pelos campos.
     function relEvento(r, acao, obs) { const eu = relQuem(); (r.hist = r.hist || []).push({ em: new Date().toISOString(), login: eu.login, nome: eu.nome, acao, obs: obs || '' }); }
     const relInvatTxt = (x, r) => x && x.acao ? `${x.acao === 'retirada' ? 'Retirada do INV.AT' : 'Colocação no INV.AT'} · saldo ${x.saldo === 'sistema' ? 'do sistema' : 'físico'}` : (r && r.modo === 'naomexi' ? `Não mexeu no INV.AT · ${r.tipo === 'sistema' ? 'sistema' : 'físico'}` : '');
+    // Saldo do relato (físico ou sistema) e frase clara do movimento: "40 un. de SISTEMA — saiu de X e entrou em Y"
+    const relSaldo = r => (r && r.invat && r.invat.saldo) ? (r.invat.saldo === 'sistema' ? 'sistema' : 'físico') : (r && r.tipo === 'sistema' ? 'sistema' : (r && (r.tipo === 'fisico' || r.tipo === 'físico' || r.invat || r.modo) ? 'físico' : ''));
+    const relMovTxt = r => `${r.qtd} unidade(s)${relSaldo(r) ? ' de saldo ' + relSaldo(r).toUpperCase() : ''} — saiu de ${relDep(r.origem)} e entrou em ${relDep(r.destino)}`;
     let relAviso = '';
     // posição do porta-palete: digita e escolhe na lista (a mesma do Checklist porta-palete)
     const relPosLista = () => (window.ppckPosicoes ? ppckPosicoes() : new Set());
@@ -9763,7 +9766,7 @@
       const rows = lista.map(r => `<tr class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer align-top" onclick="relHistAbrir('${r.id}')">
           <td class="px-3 py-2 text-xs whitespace-nowrap">${escHtml(relDH(r.em))}</td><td class="px-3 py-2 text-xs">${escHtml(r.nome || r.login || '')}</td>
           <td class="px-3 py-2 font-mono text-xs font-bold">${escHtml(r.sku)}</td><td class="px-3 py-2 text-center text-xs font-bold">${escHtml(String(r.qtd))}</td>
-          <td class="px-3 py-2 text-xs">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}${r.invat || r.modo ? `<br><span class="text-[11px] text-indigo-700">${escHtml(relInvatTxt(r.invat, r))}</span>` : ''}</td>
+          <td class="px-3 py-2 text-xs">${escHtml(relMovTxt(r))}${r.invat || r.modo ? `<br><span class="text-[11px] text-indigo-700">${escHtml(relInvatTxt(r.invat, r))}</span>` : ''}</td>
           <td class="px-3 py-2 whitespace-nowrap">${sit(r)}${r.decisao ? `<div class="text-[10px] text-slate-400 mt-0.5">${escHtml(r.decisao.por || '')} · ${escHtml(relDH(r.decisao.em))}</div>` : ''}</td>
           <td class="px-3 py-2 whitespace-nowrap">${docTag(r)}</td>
           <td class="px-3 py-2 text-right text-slate-400"><i class="fa-solid fa-chevron-${relHAberto[r.id] ? 'up' : 'down'} text-xs"></i></td></tr>${relHAberto[r.id] ? linhaTempo(r) : ''}`).join('');
@@ -9796,7 +9799,7 @@
       const lista = relHistFiltrar(relLer());
       const nomeEv = a => (REL_EV[a] || [a])[0];
       const linhas = lista.map(r => { const tl = relLinhaTempo(r), d = relDoc(r); return { 'Relatada em': relDH(r.em), 'Quem relatou': r.nome || r.login || '', 'Login': r.login || '', 'Produto (SKU)': r.sku, 'Quantidade': r.qtd,
-        'Origem': relDep(r.origem), 'Destino': relDep(r.destino), 'INV.AT': relInvatTxt(r.invat, r), 'O que aconteceu': r.texto,
+        'Origem (saiu de)': relDep(r.origem), 'Destino (entrou em)': relDep(r.destino), 'Saldo': relSaldo(r) ? relSaldo(r).toUpperCase() : '', 'INV.AT': relInvatTxt(r.invat, r), 'O que aconteceu': r.texto,
         'Situação': r.status === 'validada' ? 'Validada' : r.status === 'recusada' ? 'Recusada' : 'Em validação', 'Decidido por': r.decisao ? r.decisao.por || '' : '', 'Decidido em': r.decisao ? relDH(r.decisao.em) : '',
         'Observação / motivo': r.decisao ? r.decisao.obs || '' : '', 'Documento': d.txt, 'Histórico': tl.map(e => `${e.em ? relDH(e.em) : '?'} — ${nomeEv(e.acao)}${e.obs ? ' (' + e.obs + ')' : ''}${e.nome ? ' · ' + e.nome : ''}`).join(' | ') }; });
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), 'Divergências relatadas');
@@ -9826,7 +9829,7 @@
           <div class="px-5 py-3 border-b border-blue-50 text-sm font-bold text-slate-700">Meus relatos</div>
           ${meus.length ? `<div class="divide-y divide-slate-100">${meus.map(r => `<div data-relato="${r.id}" class="px-5 py-3 text-sm">
               <div class="flex flex-wrap items-center gap-2"><span class="font-mono font-bold text-slate-800">${escHtml(r.sku)}</span><span class="text-slate-600">${escHtml(String(r.qtd))} un.</span>
-                <span class="text-xs text-slate-500">${escHtml(relDep(r.origem))} → ${escHtml(relDep(r.destino))}</span>${r.invat ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">${escHtml(relInvatTxt(r.invat))}</span>` : ''}<span class="ml-auto">${stTag(r)}</span></div>
+                <span class="text-xs text-slate-500">${escHtml(relMovTxt(r))}</span>${r.invat ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">${escHtml(relInvatTxt(r.invat))}</span>` : ''}<span class="ml-auto">${stTag(r)}</span></div>
               <p class="text-xs text-slate-500 mt-1">${escHtml(relDH(r.em))} · ${escHtml(r.texto)}</p>
               ${r.decisao && r.decisao.obs ? `<p class="text-xs mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Observação'}: ${escHtml(r.decisao.obs)} — ${escHtml(r.decisao.por || '')}</p>` : ''}
             </div>`).join('')}</div>` : '<p class="px-5 py-6 text-sm text-slate-400 text-center">Você ainda não relatou nenhuma divergência.</p>'}
@@ -9895,8 +9898,8 @@
           : `${btnFazer}${rncTag}<button onclick="relDesfazer('${r.id}')" class="text-xs text-rose-600 hover:underline mr-2">Desfazer</button><button onclick="relExcluir('${r.id}')" title="Excluir o relato" class="text-xs text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button>`;
         return `<tr data-relato="${r.id}" class="hover:bg-orange-50/40 align-top">
           <td class="py-2 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">${!r.rnc && r.status !== 'recusada' ? `<input type="checkbox" ${relSel.has(r.id) ? 'checked' : ''} onclick="relSelMarcar('${r.id}', this.checked)" title="Juntar numa RNC só" class="mr-2 w-5 h-5 align-middle cursor-pointer accent-amber-500">` : ''}${escHtml(r.sku)}</td>
-          <td class="py-2 px-3 text-center font-bold">${escHtml(String(r.qtd))}</td>
-          <td class="py-2 px-3 text-xs whitespace-nowrap"><span class="font-semibold text-slate-700">${escHtml(relDep(r.origem))}</span><br><i class="fa-solid fa-arrow-down text-slate-400 mx-1"></i><span class="font-semibold text-slate-700">${escHtml(relDep(r.destino))}</span></td>
+          <td class="py-2 px-3 text-center"><div class="font-bold text-base">${escHtml(String(r.qtd))}</div>${relSaldo(r) ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-extrabold ${relSaldo(r) === 'sistema' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}">${relSaldo(r).toUpperCase()}</span>` : ''}</td>
+          <td class="py-2 px-3 text-xs whitespace-nowrap"><span class="inline-block w-14 text-[10px] font-extrabold text-rose-600">SAIU DE</span><span class="font-semibold text-slate-700">${escHtml(relDep(r.origem))}</span><br><span class="inline-block w-14 text-[10px] font-extrabold text-emerald-600">ENTROU EM</span><span class="font-semibold text-slate-700">${escHtml(relDep(r.destino))}</span><div class="mt-1 text-[11px] text-slate-500">${escHtml(String(r.qtd))} un.${relSaldo(r) ? ' de saldo <b>' + relSaldo(r).toUpperCase() + '</b>' : ''}</div></td>
           <td class="py-2 px-3 text-xs text-slate-700 max-w-[340px]">${r.invat || r.modo ? `<span class="inline-block mb-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">${escHtml(relInvatTxt(r.invat, r))}</span><br>` : ''}${escHtml(r.texto)}${r.decisao && r.decisao.obs ? `<div class="mt-1 ${r.status === 'recusada' ? 'text-rose-700' : 'text-emerald-700'}">${r.status === 'recusada' ? 'Motivo da recusa' : 'Obs.'}: ${escHtml(r.decisao.obs)}</div>` : ''}</td>
           <td class="py-2 px-3 text-xs whitespace-nowrap">${escHtml(r.nome || r.login || '')}<br><span class="text-slate-400">${escHtml(relDH(r.em))}</span></td>
           <td class="py-2 px-3 text-center">${sit}${r.decisao ? `<div class="text-[11px] text-slate-400 mt-1">${escHtml(r.decisao.por || '')} · ${escHtml(relDH(r.decisao.em))}</div>` : ''}</td>
@@ -9912,7 +9915,7 @@
     window.relFazerRnc = function (id) {
       const r = relLer().find(x => x.id === id); if (!r || r.rnc) return;
       const p = r.rncAguard ? rncAgLer().find(x => x.id === r.rncAguard && x.status === 'aguardando') : null;
-      window.tbxFazerRnc({ relatoId: id, agId: p ? p.id : null, sku: r.sku, origem: `Divergência relatada: ${relDep(r.origem)} → ${relDep(r.destino)}`, responsavel: r.nome || r.login || '' });
+      window.tbxFazerRnc({ relatoId: id, agId: p ? p.id : null, sku: r.sku, origem: `Divergência relatada: ${relDep(r.origem)} → ${relDep(r.destino)}`, responsavel: r.nome || r.login || '', texto: cnSelTexto({ inv: [], rel: [r] }, `No dia ${new Date().toLocaleDateString('pt-BR')}:`) });
     };
     function relMudar(id, fn) { const l = relLer(), r = l.find(x => x.id === id); if (!r) return null; fn(r); relGravar(l); cnRenderValidacao(); return r; }
     function relDecidir(id, status) {
@@ -9954,7 +9957,7 @@
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
       if (!confirm(`Colocar como AGUARDANDO R.N.C?\n\n${r0.sku}: ${r0.qtd} un. (${relDep(r0.origem)} → ${relDep(r0.destino)})\n\nA RNC fica pendente na tela de R.N.C (Treinamento) com o relato já explicado.`)) return;
       const agId = window.tbxRncAguardCriar({ tipo: 'relato', titulo: `Divergência relatada — ${r0.sku} (${relDep(r0.origem)} → ${relDep(r0.destino)})`,
-        texto: `Divergência relatada por ${r0.nome || r0.login} em ${relDH(r0.em)}:\n• ${r0.sku}: ${r0.qtd} un.\n• Saiu de: ${relDep(r0.origem)}\n• Foi para: ${relDep(r0.destino)}${r0.invat ? '\n• ' + relInvatTxt(r0.invat) : ''}\n\n${r0.texto}`,
+        texto: `Divergência relatada por ${r0.nome || r0.login} em ${relDH(r0.em)}:\n• ${r0.sku}: ${r0.qtd} un.${relSaldo(r0) ? ' de saldo ' + relSaldo(r0).toUpperCase() : ''}\n• Saiu de: ${relDep(r0.origem)}\n• Foi para: ${relDep(r0.destino)}${r0.invat ? '\n• ' + relInvatTxt(r0.invat) : ''}\n\n${r0.texto}`,
         sku: r0.sku, origem: relDep(r0.origem), responsavel: r0.nome || r0.login, alvo: { relatoId: id } });
       relMudar(id, r => { r.rncAguard = agId; relEvento(r, 'aguardando_rnc'); });
     }
@@ -10038,7 +10041,7 @@
       sel.inv.forEach(({ inv, skus }) => { const tb = tabelasComparativas[`val-${inv.id}`], dep = inv.deposito || {};
         skus.forEach(s => { const ln = tb && tb.linhas.find(x => x.sku === s), dif = ln ? (ln.fisico == null ? 0 : ln.fisico) - (ln.sistema == null ? 0 : ln.sistema) : 0;
           li.push(`- SKU ${s}: ${Math.abs(dif)} unidade(s)${dif ? ' (' + (dif > 0 ? 'físico' : 'sistema') + ')' : ''} — ${dep.nome || ''}${dep.codigo ? ' (' + dep.codigo + ')' : ''}, inventário de ${fd(inv.dataFinal)}`); }); });
-      const lr = sel.rel.map(r => `- SKU ${r.sku}: ${r.qtd} unidade(s) — ${relDep(r.origem)} → ${relDep(r.destino)}, relatado por ${r.nome || r.login || ''} em ${fd(r.em)}${r.texto ? ':\n  "' + String(r.texto).trim() + '"' : ''}`);
+      const lr = sel.rel.map(r => `- SKU ${r.sku}: ${relMovTxt(r)}, relatado por ${r.nome || r.login || ''} em ${fd(r.em)}${r.texto ? ':\n  "' + String(r.texto).trim() + '"' : ''}`);
       return cabecalho + (li.length ? `\n\nENCONTRADO NO INVENTÁRIO\n${li.join('\n')}` : '') + (lr.length ? `\n\nDIVERGÊNCIA RELATADA\n${lr.join('\n')}` : '');
     }
     function cnSelBarRender() {
