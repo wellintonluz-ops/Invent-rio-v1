@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-114500">
+  <meta name="tbx-versao" content="20261228-115500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -6986,6 +6986,7 @@
       };
       // R.N.C para depois: cria a pendência (o texto e as fotos são montados das posições quando a RNC for criada)
       window.ppckAguardar = function () {
+        alert('A opção de deixar a R.N.C em espera foi retirada. Faça a R.N.C agora.'); return;
         const sel = selecionados(); if (!sel.length) return;
         const pad = docPadrao(sel), resps = [...new Set(sel.map(x => x.it.ultMov && !x.it.ultMov.nada ? x.it.ultMov.resp : '').filter(Boolean))];
         if (typeof window.tbxRncAguardCriar !== 'function') { alert('Função de R.N.C aguardando indisponível.'); return; }
@@ -10161,6 +10162,8 @@
     const rncAgQuem = () => { try { const s = usrSessao(); return (s && (s.nome || s.login)) || ''; } catch (e) { return ''; } };
     const rncAgDH = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
     window.tbxRncAguardCriar = function (p) {
+      /* 28/12: "aguardar/espera de RNC" foi retirado da plataforma — nada pode mais entrar em espera */
+      alert('A opção de deixar a R.N.C em espera foi retirada. Faça a R.N.C agora.'); return null;
       const l = rncAgLer(), id = 'rag_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       l.push(Object.assign({ id, criadoEm: new Date().toISOString(), por: rncAgQuem(), status: 'aguardando' }, p)); rncAgGravar(l);
       try { tbxLog('R.N.C', 'Colocou como aguardando R.N.C', p.titulo || ''); } catch (e) {}
@@ -10283,8 +10286,7 @@
     const cnRncAgFlag = k => { if (!cnRncAg(k)) return undefined; cnRncForm[k] = null; return true; };
     function cnRncAgAlternar(k) {
       if (cnRncAg(k)) { cnRncForm[k] = null; cnRncStatus(k); return; }
-      const sku = CN_RNC_FORMS[k].sku(); if (!sku) { alert('Informe o produto (SKU) antes.'); return; }
-      cnRncForm[k] = { aguardando: true, sku }; cnRncStatus(k);
+      alert('A opção "Aguardando RNC" foi retirada. Faça a R.N.C agora.');   /* só serve para desfazer um aguardando antigo */
     }
     function cnRncAgVal(inv, sku) { const id = inv && inv.rncAguard && inv.rncAguard[sku]; if (!id) return null; const p = rncAgLer().find(x => x.id === id); return p && p.status === 'aguardando' ? id : null; }
     // divergências do inventário: uma pendência para um ou vários SKUs
