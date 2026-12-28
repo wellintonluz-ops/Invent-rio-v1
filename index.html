@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-125000">
+  <meta name="tbx-versao" content="20261228-130000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -9941,7 +9941,7 @@
       const inv = invId ? inventarios.find(x => x.id === invId) : null;
       const r = inv ? (inv.relatos || [])[k] : relLer().find(x => x.id === id); if (!r) return;
       if (inv ? !!(inv.validacoes && inv.validacoes[r.chave || r.sku]) : r.status !== 'pendente') { alert('Este relato já foi decidido. Use "Desfazer" para ele voltar para a validação e depois edite.'); return; }
-      const deps = relDeps(), modo = r.modo || (r.invat ? r.invat.acao : 'naomexi'), saldo = (r.invat && r.invat.saldo) || r.tipo || 'fisico';
+      const deps = [RW_INVAT, ...relDeps().filter(d => d.codigo !== RW_INVAT.codigo)], modo = r.modo || (r.invat ? r.invat.acao : 'naomexi'), saldo = (r.invat && r.invat.saldo) || r.tipo || 'fisico';
       const opDep = (sel) => `<option value="">—</option>` + deps.map(d => `<option value="${escHtml(d.codigo)}" ${sel && sel.codigo === d.codigo ? 'selected' : ''}>${escHtml(d.nome)} (${escHtml(d.codigo)})</option>`).join('') + (sel && sel.codigo && !deps.some(d => d.codigo === sel.codigo) ? `<option value="${escHtml(sel.codigo)}" selected>${escHtml(relDep(sel))}</option>` : '');
       const cls = 'w-full border border-slate-300 rounded-lg p-2 text-sm';
       const m = document.createElement('div'); m.id = 'rel-edit-modal'; m.className = 'fixed inset-0 z-[70] bg-slate-900/50 flex items-center justify-center p-4';
@@ -9965,7 +9965,7 @@
     function relEditarSalvar(id, invId, k) {
       const v = x => (document.getElementById(x) || {}).value || '', erro = document.getElementById('re-erro');
       const sku = v('re-sku').trim().toUpperCase(), qtd = parseInt(v('re-qtd'), 10), modo = v('re-modo'), saldo = v('re-saldo'), motivo = v('re-motivo').trim();
-      const dep = c => { if (!c) return null; const d = relDeps().find(x => x.codigo === c); return d ? { nome: d.nome, codigo: d.codigo } : null; };
+      const dep = c => { if (!c) return null; if (c === RW_INVAT.codigo) return { nome: RW_INVAT.nome, codigo: RW_INVAT.codigo }; const d = relDeps().find(x => x.codigo === c); return d ? { nome: d.nome, codigo: d.codigo } : null; };
       const msg = !sku ? 'Informe o SKU.' : !(qtd > 0) ? 'Informe a quantidade.' : motivo.length < 5 ? 'Escreva o motivo da edição.' : '';
       if (msg) { erro.innerText = msg; erro.classList.remove('hidden'); return; }
       let mud = [];
