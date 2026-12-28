@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-130000">
+  <meta name="tbx-versao" content="20261228-131000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -3837,7 +3837,15 @@
             <div><p class="text-xs ac-aviso"><b>Critério:</b> ${deps.map(d => escHtml(indRotulo(d)) + ' — ' + IND_CRIT[indCritDe(d)]).join(' · ')}</p>${notaMan}</div>
             <button onclick="indAbrirConfig()" class="px-3 py-2 rounded-lg text-sm font-semibold border border-slate-300 text-slate-700 bg-white hover:bg-slate-50"><i class="fa-solid fa-gear mr-2"></i>Configurar depósitos</button>
           </div>` : '';
-        box.innerHTML = `${barra}${edicao}
+        const pendV = indPendValidacao();
+        const avisoVal = pendV.length ? `<div class="mb-3 rounded-xl border-2 border-rose-300 bg-rose-50 p-4">
+            <p class="text-sm font-black text-rose-800"><i class="fa-solid fa-triangle-exclamation mr-2"></i>Os indicadores ainda NÃO estão corretos: ${pendV.length} divergência(s) até ${indDataRelatorio().split('-').reverse().join('/')} precisam ser validadas.</p>
+            <p class="text-xs text-rose-700 mt-1">Enquanto não forem resolvidas na Validação (validar/dar entrada ou saída + RNC, ou desconsiderar), o e-mail não pode ser enviado.</p>
+            <div class="mt-2 max-h-48 overflow-y-auto"><table class="w-full text-xs"><thead><tr class="text-left text-rose-800"><th class="py-1 pr-2">SKU</th><th class="pr-2">Qtd</th><th class="pr-2">Depósito</th><th class="pr-2">Data do inventário</th><th>Falta</th></tr></thead><tbody>
+            ${pendV.map(p => `<tr class="border-t border-rose-200"><td class="py-1 pr-2 font-mono font-bold">${escHtml(p.sku)}</td><td class="pr-2">${p.qtd} (${escHtml(p.tipo)})</td><td class="pr-2">${escHtml(p.dep)}</td><td class="pr-2">${p.data.split('-').reverse().join('/')}</td><td class="font-semibold">${escHtml(p.falta)}</td></tr>`).join('')}
+            </tbody></table></div>
+            <button onclick="indIrValidacao()" class="mt-3 px-3 py-1.5 rounded-lg text-sm font-bold bg-rose-600 text-white hover:bg-rose-700"><i class="fa-solid fa-arrow-right mr-1"></i>Ir para a Validação</button></div>` : '';
+        box.innerHTML = `${barra}${avisoVal}${edicao}
           <div class="ac-scroll"><div class="ac-quadro" style="min-width:${56 + deps.length * 216 + 28}px">
             <div class="ac-titulo">Resumo Mensal De Acuracidade</div>
             <table class="ac-tab"><colgroup><col style="width:56px">${deps.map(() => '<col style="width:50px"><col style="width:56px"><col style="width:50px"><col style="width:60px">').join('')}</colgroup><thead>
@@ -4234,6 +4242,7 @@
       window.indImagemTabela = indImagemTabela;
       // Enviar por e-mail: copia "frase do dia + tabela" (um Ctrl+V cola as duas) e abre a conversa do relatório no Gmail.
       window.indEnviarEmail = function () {
+        { const pv = indPendValidacao(); if (pv.length) { alert(`Não dá para enviar o e-mail: os indicadores ainda não estão corretos.\n\n${pv.length} divergência(s) até ${indDataRelatorio().split('-').reverse().join('/')} precisam ser validadas:\n` + pv.slice(0, 15).map(p => `• ${p.sku} — ${p.qtd} un. (${p.tipo}) — ${p.dep} — ${p.data.split('-').reverse().join('/')} — falta: ${p.falta}`).join('\n') + (pv.length > 15 ? `\n... e mais ${pv.length - 15}` : '') + '\n\nResolva na Validação e tente de novo.'); return; } }
         if (indAno !== new Date().getFullYear()) indTrocarAno(new Date().getFullYear());
         const ref = indDataRelatorio(), dataBr = ref.split('-').reverse().join('/');
         const frase = `Segue o relatório de acuracidade referente ao dia ${dataBr}.`;
@@ -4337,6 +4346,11 @@
         indArqRefaz();
       };
       // Clicar no nome do depósito na tabela: abre a Visualização de Inventário já dentro desse depósito
+      function indPendValidacao() { try { return window.tbxValPendentesAte ? window.tbxValPendentesAte(indDataRelatorio()) : []; } catch (e) { return []; } }
+      window.indIrValidacao = function () {
+        if (window.usrPode && !usrPode('controle-novo')) { alert('Seu login não tem acesso à Validação.'); return; }
+        window.tbxIrInventario(); switchTab('controle-novo'); try { cnAbrir('validacao'); } catch (e) {}
+      };
       window.indAbrirDeposito = function (nome) {
         if (window.usrPode && !usrPode('controle-inventario')) { alert('Seu login não tem acesso à Visualização de Inventário.'); return; }
         window.tbxIrInventario();
@@ -10070,6 +10084,24 @@
       return { id: v.id, numero: v.numero };
     }
     const cnRncDe = (inv, sku) => cnRncLer(inv && inv.rncs && inv.rncs[sku]);
+    // Divergências de inventário ainda NÃO resolvidas na validação (falta validar/dar entrada-saída e/ou RNC; desconsiderar conta como resolvido).
+    // ate = 'AAAA-MM-DD': só inventários feitos até esse dia (a data que o indicador mostra).
+    window.tbxValPendentesAte = function (ate) {
+      const out = [];
+      inventarios.filter(inv => inv.status === 'divergente' && !inv.semValidacao && !inv.soValidacao && inv.dataFinal).forEach(inv => {
+        const d = new Date(inv.dataFinal); if (isNaN(d)) return;
+        const ymd = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        if (ate && ymd > ate) return;
+        let linhas = []; try { linhas = construirLinhasComparativas(inv.tentativas, inv.dadosSistema, inv.desconsideradas).filter(l => l.status === 'divergente'); } catch (e) {}
+        linhas.forEach(l => {
+          if (l.desconsiderada || (inv.validacoes && inv.validacoes[l.sku] && cnRncDe(inv, l.sku))) return;
+          const dif = (l.fisico == null ? 0 : l.fisico) - (l.sistema == null ? 0 : l.sistema);
+          out.push({ sku: l.sku, qtd: Math.abs(dif), tipo: dif > 0 ? 'sobra física' : 'falta física', dep: ((inv.deposito || {}).nome || '') + ((inv.deposito || {}).codigo ? ' (' + inv.deposito.codigo + ')' : ''), data: ymd,
+            falta: [!(inv.validacoes && inv.validacoes[l.sku]) ? 'validar' : '', !cnRncDe(inv, l.sku) ? 'RNC' : ''].filter(Boolean).join(' + ') });
+        });
+      });
+      return out.sort((a, b) => a.data < b.data ? -1 : 1);
+    };
     const cnRncRef = k => { const r = cnRncAtual(k); return r ? { id: r.id, numero: r.numero } : null; };
     const cnRncMsg = 'Faça a RNC antes de registrar (botão "Fazer RNC"). Toda entrada e saída exige RNC.';
     // Várias divergências do mesmo inventário/depósito numa RNC só: marcar as linhas (ou vincular a uma RNC que já existe)
