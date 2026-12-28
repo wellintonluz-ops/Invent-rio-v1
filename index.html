@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-123000">
+  <meta name="tbx-versao" content="20261228-124000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -892,6 +892,7 @@
           <div id="hdr-usr-ini" class="w-9 h-9 rounded-full bg-tbx-navy text-white flex items-center justify-center text-sm font-bold"></div>
           <div class="leading-tight text-right"><p id="hdr-usr-nome" class="text-sm font-bold text-slate-800 max-w-[220px] truncate"></p><p id="hdr-usr-login" class="text-[11px] font-mono text-slate-500"></p></div>
         </div>
+        <button id="tbx-btn-atualizar" onclick="tbxAtualizarVersao()" style="display:none" title="Buscar a versão mais nova do site (ADM)" class="inline-flex items-center gap-2 px-3 py-2.5 rounded-xl border-2 border-emerald-500 text-emerald-700 bg-white hover:bg-emerald-50 text-sm font-bold shadow-sm"><i class="fa-solid fa-rotate"></i><span>Atualizar versão</span><span id="tbx-ver-badge" class="hidden px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">NOVA</span></button>
         <button onclick="usrTrocar()" title="Sair deste usuário e entrar com outro" class=" inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-tbx-red hover:opacity-90 text-white text-sm font-bold shadow-sm"><i class="fa-solid fa-right-from-bracket"></i>Sair / Trocar usuário</button>
       </div>
       <!-- CALCULADORA: botão fixo no cabeçalho, só durante um inventário em andamento -->
@@ -3085,6 +3086,20 @@
         document.addEventListener('visibilitychange', () => { if (!document.hidden) conferir(); });
         setTimeout(conferir, 20000);
       })();
+      // Botão "Atualizar versão" (só ADM): mostra a versão atual e a do site; recarrega sem cache
+      window.tbxAtualizarVersao = async function () {
+        const minha = (document.querySelector('meta[name="tbx-versao"]') || {}).content || '?';
+        let nova = '';
+        try { const t = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : ''); const m = t.match(/<meta name="tbx-versao" content="([^"]+)"/); nova = m ? m[1] : ''; } catch (e) {}
+        const msg = nova && nova !== minha ? `Versão aberta: ${minha}\nVersão nova no site: ${nova}\n\nAtualizar agora?` : `Você já está na versão mais nova (${minha}).\n\nRecarregar a tela mesmo assim?`;
+        if (inventarioEmAndamento() && !confirm('Há um inventário em andamento nesta tela. O que já foi contado continua salvo. Atualizar mesmo assim?')) return;
+        if (!confirm(msg)) return;
+        location.replace(location.pathname + '?atualizado=' + Date.now() + location.hash);
+      };
+      setInterval(() => { const b = $('tbx-btn-atualizar'); if (!b) return; let adm = false; try { adm = !!(window.usrEhAdm && usrEhAdm()); } catch (e) {} b.style.display = adm ? '' : 'none'; }, 2000);
+      (function () { const minha = (document.querySelector('meta[name="tbx-versao"]') || {}).content || ''; if (!minha || location.protocol === 'file:') return;
+        const ver = async () => { try { const t = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : ''); const m = t.match(/<meta name="tbx-versao" content="([^"]+)"/); const bd = $('tbx-ver-badge'); if (bd) bd.classList.toggle('hidden', !(m && m[1] !== minha)); } catch (e) {} };
+        setTimeout(ver, 8000); setInterval(ver, 60000); })();
       function recarregarQuandoPossivel(motivo) {
         const aviso = $('nuvem-aviso');
         if (aviso) {
