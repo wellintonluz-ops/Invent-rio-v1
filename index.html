@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-120000">
+  <meta name="tbx-versao" content="20261228-121500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -1673,6 +1673,7 @@
               <div><label class="block text-xs font-semibold text-slate-600 mb-1">Quantidade</label><input id="cn-man-qtd" type="number" min="1" step="1" class="w-full border border-slate-300 rounded-lg p-2 text-sm"></div>
               <div><label class="block text-xs font-semibold text-slate-600 mb-1">Saldo</label><select id="cn-man-tipo" class="w-full border border-slate-300 rounded-lg p-2 text-sm"><option value="fisico">Físico</option><option value="sistema">Sistema</option></select></div>
               <div><label class="block text-xs font-semibold text-slate-600 mb-1">Operação</label><select id="cn-man-operacao" onchange="cnManRotulo()" class="w-full border border-slate-300 rounded-lg p-2 text-sm"><option value="entrada">Entrada</option><option value="saida">Saída</option></select></div>
+              <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">O erro foi encontrado? *</label><select id="cn-man-class" onchange="cnManRotulo()" class="w-full border border-slate-300 rounded-lg p-2 text-sm"><option value="">Selecione...</option><option value="encontrado">Sim — erro encontrado (veio de / vai para um depósito)</option><option value="ajuste">Não — é ajuste de entrada / baixa (erro não encontrado)</option></select></div>
               <div class="sm:col-span-2"><label id="cn-man-dep-rot" class="block text-xs font-semibold text-slate-600 mb-1">Depósito de origem (de onde veio)</label><input id="cn-man-dep" list="cn-dep-lista" type="text" data-sem-corretor class="w-full border border-slate-300 rounded-lg p-2 text-sm" autocomplete="off"></div>
             </div>
             <label class="block text-xs font-semibold text-slate-600 mt-3 mb-1">Observação (opcional)</label>
@@ -1710,10 +1711,10 @@
             <div id="cn-saida-baixa-box" class="hidden mt-3">
               <label class="block text-xs font-semibold text-slate-600 mb-1">Este item está sendo dado baixa? *</label>
               <div class="grid grid-cols-2 gap-2">
-                <button type="button" data-baixa="sim" onclick="cnSaidaBaixa('sim')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold">Sim, é baixa</button>
-                <button type="button" data-baixa="nao" onclick="cnSaidaBaixa('nao')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold">Não, vou retirar</button>
+                <button type="button" data-baixa="sim" onclick="cnSaidaBaixa('sim')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold">Sim, é baixa<span class="block text-[10px] font-semibold opacity-80">erro não encontrado</span></button>
+                <button type="button" data-baixa="nao" onclick="cnSaidaBaixa('nao')" class="px-3 py-2 rounded-lg border-2 text-sm font-bold">Não, vai para um depósito<span class="block text-[10px] font-semibold opacity-80">erro encontrado</span></button>
               </div>
-              <p class="text-[11px] text-slate-500 mt-1">Baixa: o saldo sai do sistema e não vai para nenhum depósito.</p>
+              <p class="text-[11px] text-slate-500 mt-1">Baixa = ajuste: o erro não foi encontrado e o saldo sai sem ir para nenhum depósito.</p>
             </div>
             <div id="cn-saida-destino-box">
             <label class="block text-xs font-semibold text-slate-600 mt-3 mb-1">Depósito de destino</label>
@@ -6668,7 +6669,7 @@
       }
 
       // ---------- listas ----------
-      const docTag = doc => doc && doc.tipo === 'aguardando' ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800" title="Colocado em ${esc(dataHora(doc.em))}${doc.por ? ' por ' + esc(doc.por) : ''}"><i class="fa-regular fa-clock"></i>Aguardando R.N.C</span>`
+      const docTag = doc => false ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800" title="Colocado em ${esc(dataHora(doc.em))}${doc.por ? ' por ' + esc(doc.por) : ''}"><i class="fa-regular fa-clock"></i>Aguardando R.N.C</span>`
         : doc ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${doc.tipo === 'rnc' ? 'bg-rose-100 text-rose-800' : 'bg-sky-100 text-sky-800'}" title="Criado em ${esc(dataHora(doc.em))}${doc.por ? ' por ' + esc(doc.por) : ''}"><i class="fa-solid fa-file-lines"></i>${doc.tipo === 'rnc' ? 'R.N.C' : 'Orientação'} N°${esc(doc.numero)}</span>`
         : '<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Sem documento</span>';
       function filtrar(l) {
@@ -9733,7 +9734,6 @@
     }
     function relDoc(r) {
       if (r.rnc) return { tipo: 'rnc', txt: 'R.N.C N° ' + (r.rnc.numero || '') };
-      if (r.rncAguard) { const p = rncAgLer().find(x => x.id === r.rncAguard); if (p && p.status === 'aguardando') return { tipo: 'aguardando', txt: 'Aguardando R.N.C' }; }
       return { tipo: '', txt: '' };
     }
     function relHistFiltrar(l) {
@@ -9775,7 +9775,7 @@
         <div class="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2"><p class="text-sm font-bold text-slate-800"><i class="fa-solid fa-clock-rotate-left mr-2 text-tbx-navy"></i>Histórico de divergências relatadas <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-tbx-navy text-white">ADM</span></p>
           <button onclick="relHistExportar()" class="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><i class="fa-solid fa-file-excel mr-1"></i>Exportar Excel</button></div>
         <div class="p-4 space-y-3">
-          <div class="grid grid-cols-3 md:grid-cols-6 gap-2">${card('todas', 'Relatadas (todas)', 'text-slate-800')}${card('pendente', 'Em validação', 'text-amber-600')}${card('aguardando', 'Aguardando R.N.C', 'text-amber-700')}${card('rnc', 'Viraram documento (R.N.C)', 'text-sky-700')}${card('validada', 'Validadas (deram entrada)', 'text-emerald-700')}${card('recusada', 'Recusadas', 'text-rose-700')}</div>
+          <div class="grid grid-cols-3 md:grid-cols-6 gap-2">${card('todas', 'Relatadas (todas)', 'text-slate-800')}${card('pendente', 'Em validação', 'text-amber-600')}${card('rnc', 'Viraram documento (R.N.C)', 'text-sky-700')}${card('validada', 'Validadas (deram entrada)', 'text-emerald-700')}${card('recusada', 'Recusadas', 'text-rose-700')}</div>
           <div class="flex flex-wrap items-end gap-2 text-xs">
             <label class="font-bold text-slate-600">De<input type="date" value="${relHF.de}" onchange="relHistData('de', this.value)" class="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5"></label>
             <label class="font-bold text-slate-600">Até<input type="date" value="${relHF.ate}" onchange="relHistData('ate', this.value)" class="block mt-1 border border-slate-300 rounded-lg px-2 py-1.5"></label>
@@ -9886,7 +9886,7 @@
     function relValHtml(lista, aba) {
       if (!lista.length) return '';
       lista = lista.slice().sort((a, b) => (b.em || '').localeCompare(a.em || ''));
-      const ag = r => { if (!r.rncAguard) return false; const p = rncAgLer().find(x => x.id === r.rncAguard); return !!(p && p.status === 'aguardando'); };
+      const ag = r => { return false; const p = rncAgLer().find(x => x.id === r.rncAguard); return !!(p && p.status === 'aguardando'); };
       const rows = lista.map(r => {
         const btnFazer = r.rnc || r.status === 'recusada' ? '' : `<button onclick="relFazerRnc('${r.id}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC</button>`;
         const rncTag = r.rnc ? `<span class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-100 text-sky-800 mr-1">RNC ${escHtml(r.rnc.numero || '')}</span>`
@@ -9954,7 +9954,7 @@
       relGravar(relLer().filter(x => x.id !== id)); cnRenderValidacao();
       try { tbxLog('Divergência relatada', 'Excluiu divergência relatada', `${r0.sku} · ${r0.qtd} un.`); } catch (e) {}
     }
-    function relAguardRnc(id) {
+    function relAguardRnc(id) { return;   /* espera retirada */
       const r0 = relLer().find(x => x.id === id); if (!r0) return;
       if (!confirm(`Colocar como AGUARDANDO R.N.C?\n\n${r0.sku}: ${r0.qtd} un. (${relDep(r0.origem)} → ${relDep(r0.destino)})\n\nA RNC fica pendente na tela de R.N.C (Treinamento) com o relato já explicado.`)) return;
       const agId = window.tbxRncAguardCriar({ tipo: 'relato', titulo: `Divergência relatada — ${r0.sku} (${relDep(r0.origem)} → ${relDep(r0.destino)})`,
@@ -10268,7 +10268,7 @@
     };
     // movimentos gravados como "aguardando" (rncAguardando === true) viram pendência com o motivo montado do próprio movimento
     function cnRncAgDosMov() {
-      (movimentos || []).forEach(m => { if (m && m.rncAguardando === true) m.rncAguardando = window.tbxRncAguardCriar(cnRncAgDoMov(m)); });
+      return;   /* espera de RNC retirada: nada vira pendência */
     }
     function cnRncAgDoMov(m) {
       const op = m.operacao === 'saida' ? 'Saída' : 'Entrada', saldo = m.tipo === 'fisico' ? 'físico' : 'do sistema', dep = m.deposito || 'INV.AT';
@@ -10282,13 +10282,13 @@
       return { tipo: 'mov', titulo: `${op} de ${m.qtd} un. de ${m.sku} (${dep}, saldo ${saldo})`, texto: linhas.join('\n'), sku: m.sku, origem: dep + (m.posicao ? ' - posição ' + m.posicao : ''), responsavel: m.responsavel || '', alvo: { movId: m.id } };
     }
     // formulários do INV.AT: "Aguardando RNC" libera o registro e deixa a RNC pendente
-    const cnRncAg = k => { const v = cnRncForm[k]; return !!(v && v.aguardando && v.sku && v.sku === CN_RNC_FORMS[k].sku()); };
+    const cnRncAg = k => false;   /* 28/12: espera de RNC retirada da plataforma */
     const cnRncAgFlag = k => { if (!cnRncAg(k)) return undefined; cnRncForm[k] = null; return true; };
     function cnRncAgAlternar(k) {
       if (cnRncAg(k)) { cnRncForm[k] = null; cnRncStatus(k); return; }
       alert('A opção "Aguardando RNC" foi retirada. Faça a R.N.C agora.');   /* só serve para desfazer um aguardando antigo */
     }
-    function cnRncAgVal(inv, sku) { const id = inv && inv.rncAguard && inv.rncAguard[sku]; if (!id) return null; const p = rncAgLer().find(x => x.id === id); return p && p.status === 'aguardando' ? id : null; }
+    function cnRncAgVal(inv, sku) { return null; /* espera retirada */ const id = inv && inv.rncAguard && inv.rncAguard[sku]; if (!id) return null; const p = rncAgLer().find(x => x.id === id); return p && p.status === 'aguardando' ? id : null; }
     // divergências do inventário: uma pendência para um ou vários SKUs
     function cnRncAgValFazer(invId, skus) {
       const inv = inventarios.find(i => i.id === invId); if (!inv) return;
@@ -10310,7 +10310,7 @@
       window.tbxFazerRnc({ ver: true, rncId: id });
     }
     const cnRncCel = m => {
-      if (!m.rnc) return m.rncAguardando ? '<span title="A RNC está pendente na tela de R.N.C" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : '<span class="text-slate-300">-</span>';
+      if (!m.rnc) return false ? '<span title="A RNC está pendente na tela de R.N.C" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span>' : '<span class="text-slate-300">-</span>';
       const um = ref => { const cur = cnRncLer(ref); return cur ? `<button onclick="cnRncAbrir('${cur.id}')" title="Vinculada à RNC ${escHtml(cur.numero)} — abrir" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-800 hover:bg-sky-200">${escHtml(cur.numero)}</button>`
         : `<span class="text-xs text-slate-400 line-through" title="RNC não encontrada no Treinamento">${escHtml(ref.numero)}</span>`; };
       return `<span class="inline-flex flex-wrap gap-1">${(Array.isArray(m.rncs) && m.rncs.length ? m.rncs : [m.rnc]).map(um).join('')}</span>`;
@@ -10347,7 +10347,7 @@
       Object.keys(CN_RNC_FORMS).forEach(k => {
         const e = document.getElementById(CN_RNC_FORMS[k].erro); if (!e || document.getElementById('rnc-bloco-' + k)) return;
         const d = document.createElement('div'); d.id = 'rnc-bloco-' + k; d.className = 'mt-3 flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2';
-        d.innerHTML = `<span id="rnc-st-${k}"></span><span class="flex items-center gap-2 shrink-0"><button type="button" id="rnc-ag-${k}" onclick="cnRncAgAlternar('${k}')"></button><button type="button" id="rnc-btn-${k}" onclick="cnRncDoForm('${k}')"></button></span>`;
+        d.innerHTML = `<span id="rnc-st-${k}"></span><span class="flex items-center gap-2 shrink-0"><button type="button" id="rnc-btn-${k}" onclick="cnRncDoForm('${k}')"></button></span>`;
         e.parentNode.insertBefore(d, e); cnRncStatus(k);
       });
       ['cn-man-sku:man', 'vd-m-sku:vd'].forEach(x => { const [id, k] = x.split(':'), el = document.getElementById(id); if (el) el.addEventListener('input', () => cnRncStatus(k)); });
@@ -10478,7 +10478,7 @@
       document.getElementById('cn-saida-obs').value = '';
       document.getElementById('cn-saida-destino').value = '';
       document.getElementById('cn-saida-erro').classList.add('hidden');
-      cnSaidaBaixaSel = ''; cnSaidaBaixaPintar(tipo === 'sistema');
+      cnSaidaBaixaSel = ''; cnSaidaBaixaPintar(true);
       cnRncForm.saida = null; cnRncStatus('saida');
       cnSaidaVinc = new Set(); cnSaidaVincRender(); cnSaidaParRender();
       document.getElementById('modal-cn-saida').classList.remove('hidden');
@@ -10487,7 +10487,7 @@
     // Não (vou retirar) → pede o destino e a pergunta, como sempre. Saída do FÍSICO continua igual (sempre pede destino).
     let cnSaidaBaixaSel = '';
     function cnSaidaBaixaPintar(sistema) {
-      const box = document.getElementById('cn-saida-baixa-box'); box.classList.toggle('hidden', !sistema);
+      const box = document.getElementById('cn-saida-baixa-box'); box.classList.remove('hidden');
       box.querySelectorAll('[data-baixa]').forEach(b => { const on = b.dataset.baixa === cnSaidaBaixaSel; b.className = 'px-3 py-2 rounded-lg border-2 text-sm font-bold ' + (on ? 'border-tbx-navy bg-tbx-navy text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'); });
       document.getElementById('cn-saida-destino-box').classList.toggle('hidden', sistema && cnSaidaBaixaSel !== 'nao');
     }
@@ -10547,9 +10547,9 @@
       const qtd = parseInt(document.getElementById('cn-saida-qtd').value, 10);
       const resp = document.getElementById('cn-saida-resp').value;
       const saldo = cnSaldoDe(dep, sku, tipo);
-      const baixa = tipo === 'sistema' && cnSaidaBaixaSel === 'sim';
+      const baixa = cnSaidaBaixaSel === 'sim';
       const dSai = baixa ? { ok: true, dep: '', posicao: '', divEncontrada: null } : dpkLer('cn-saida-destino');
-      const msg = !resp ? 'Selecione o responsável.' : !(qtd > 0) ? 'Informe uma quantidade maior que zero.' : qtd > saldo ? `A saída não pode ser maior que o saldo (${saldo}).` : (tipo === 'sistema' && !cnSaidaBaixaSel) ? 'Responda se este item está sendo dado baixa (Sim ou Não).' : !dSai.ok ? dSai.erro : !cnRncAtual('saida') && !cnRncAg('saida') && !cnSaidaVinc.size ? cnRncMsg + ' Ou vincule a uma RNC já feita (lista abaixo).' : cnSaidaVinc.size && ((document.getElementById('cn-saida-rnctxt') || {}).value || '').trim().length < 3 ? 'Escreva o texto da saída para a RNC vinculada.' : '';
+      const msg = !resp ? 'Selecione o responsável.' : !(qtd > 0) ? 'Informe uma quantidade maior que zero.' : qtd > saldo ? `A saída não pode ser maior que o saldo (${saldo}).` : !cnSaidaBaixaSel ? 'Responda se este item está sendo dado baixa (Sim ou Não).' : !dSai.ok ? dSai.erro : !cnRncAtual('saida') && !cnRncAg('saida') && !cnSaidaVinc.size ? cnRncMsg + ' Ou vincule a uma RNC já feita (lista abaixo).' : cnSaidaVinc.size && ((document.getElementById('cn-saida-rnctxt') || {}).value || '').trim().length < 3 ? 'Escreva o texto da saída para a RNC vinculada.' : '';
       if (msg) { erro.innerText = msg; erro.classList.remove('hidden'); return; }
       const d = CN_DEPOSITOS.find(x => x.nome === dep);
       const vinc = [...cnSaidaVinc].map(id => cnRncLer({ id })).filter(Boolean), feita = cnRncRef('saida');
@@ -10560,7 +10560,7 @@
         id: movId,
         deposito: dep, codigo: d ? d.codigo : '', sku, tipo, operacao: 'saida', qtd,
         origem: 'saida', rnc: todas[0] || null, rncs: todas.length > 1 ? todas : undefined, rncAguardando: todas.length ? undefined : cnRncAgFlag('saida'), responsavel: resp, data: new Date().toISOString(), invId: null,
-        depDestino: dSai.dep, posicao: dSai.posicao, divEncontrada: dSai.divEncontrada, baixa: baixa || undefined,
+        depDestino: dSai.dep, posicao: dSai.posicao, divEncontrada: dSai.divEncontrada, baixa: baixa || undefined, ajuste: baixa ? 'baixa' : undefined, erroEncontrado: !baixa,
         obs: document.getElementById('cn-saida-obs').value.trim(), rncTexto: texto || undefined
       });
       const movPar = par ? Date.now().toString() + Math.random().toString(36).slice(2, 6) + 'p' : null;
@@ -10568,7 +10568,7 @@
         movimentos.push({
           id: movPar, deposito: dep, codigo: d ? d.codigo : '', sku, tipo: par.tipo, operacao: 'saida', qtd: par.qtd,
           origem: 'saida', rnc: todas[0] || null, rncs: todas.length > 1 ? todas : undefined, rncAguardando: todas.length ? undefined : cnRncAgFlag('saida'), responsavel: resp, data: new Date().toISOString(), invId: null,
-          depDestino: dSai.dep, posicao: dSai.posicao, divEncontrada: dSai.divEncontrada, saidaJunto: movId,
+          depDestino: dSai.dep, posicao: dSai.posicao, divEncontrada: dSai.divEncontrada, saidaJunto: movId, baixa: baixa || undefined, ajuste: baixa ? 'baixa' : undefined, erroEncontrado: !baixa,
           obs: (document.getElementById('cn-saida-obs').value.trim() + ` (saiu junto com ${qtd} un. do ${tipo === 'fisico' ? 'físico' : 'sistema'})`).trim(), rncTexto: texto || undefined
         });
       }
@@ -10857,9 +10857,32 @@
       try { cnRenderManual(); } catch (e) {}
     }
 
+    // ── CLASSIFICAÇÃO DO ERRO (base do futuro indicador "erros encontrados x não encontrados") ──
+    //    Cada movimento do INV.AT pode ter: erroEncontrado (true/false) e ajuste ('entrada' | 'baixa').
+    //    Ajuste de entrada / baixa = erro NÃO encontrado. Entrada com origem / saída com destino = erro ENCONTRADO.
+    window.tbxClassErro = function (m) {
+      if (!m) return 'indefinido';
+      if (m.ajuste || m.baixa) return 'nao_encontrado';
+      if (m.erroEncontrado === true) return 'encontrado';
+      if (m.erroEncontrado === false) return 'nao_encontrado';
+      return 'indefinido';   /* movimentos antigos, de antes de 28/12 */
+    };
+    window.tbxIndicadorErros = function (de, ate) {   // de/ate: 'AAAA-MM-DD' (opcionais)
+      const r = { encontrado: 0, nao_encontrado: 0, ajusteEntrada: 0, ajusteBaixa: 0, indefinido: 0, qtdEncontrado: 0, qtdNaoEncontrado: 0 };
+      (movimentos || []).forEach(m => {
+        const d = String(m.data || '').slice(0, 10); if ((de && d < de) || (ate && d > ate)) return;
+        const c = window.tbxClassErro(m); r[c]++;
+        if (c === 'encontrado') r.qtdEncontrado += Number(m.qtd) || 0;
+        if (c === 'nao_encontrado') { r.qtdNaoEncontrado += Number(m.qtd) || 0; if (m.ajuste === 'entrada') r.ajusteEntrada++; else r.ajusteBaixa++; }
+      });
+      return r;
+    };
+
     // ENTRADA MANUAL
     function cnManRotulo() {
       document.getElementById('cn-man-dep-rot').innerText = document.getElementById('cn-man-operacao').value === 'saida' ? 'Depósito de destino (para onde vai)' : 'Depósito de origem (de onde veio)';
+      const aj = (document.getElementById('cn-man-class') || {}).value === 'ajuste', depBox = document.getElementById('cn-man-dep-rot').parentNode;
+      depBox.style.display = aj ? 'none' : ''; if (aj) document.getElementById('cn-man-dep').value = '';
     }
 
     function cnSalvarManual() {
@@ -10873,7 +10896,8 @@
       const msgSaida = operacao !== 'saida' || !sku || !(qtd > 0) ? ''
         : saldoMan <= 0 ? `Não há saldo ${nomeTipo} de ${sku} para dar saída. A saída precisa estar ligada a algo que entrou no saldo ${nomeTipo}.`
         : qtd > saldoMan ? `A saída não pode ser maior que o saldo ${nomeTipo} de ${sku} (${saldoMan}).` : '';
-      const msg = !resp ? 'Selecione o responsável.' : !sku ? 'Informe o produto (SKU).' : !(qtd > 0) ? 'Informe uma quantidade maior que zero.' : !dpkSkuOk(sku) ? 'Produto não cadastrado. Cadastre o SKU em Cadastro antes.' : msgSaida ? msgSaida : !dpr.ok ? dpr.erro : !cnRncAtual('man') && !cnRncAg('man') ? cnRncMsg : '';
+      const manClass = (document.getElementById('cn-man-class') || {}).value || '';
+      const msg = !resp ? 'Selecione o responsável.' : !sku ? 'Informe o produto (SKU).' : !(qtd > 0) ? 'Informe uma quantidade maior que zero.' : !manClass ? 'Responda se o erro foi encontrado (Sim ou Não).' : (manClass === 'encontrado' && !depOut) ? (operacao === 'saida' ? 'Informe o depósito de destino.' : 'Informe o depósito de origem.') : !dpkSkuOk(sku) ? 'Produto não cadastrado. Cadastre o SKU em Cadastro antes.' : msgSaida ? msgSaida : !dpr.ok ? dpr.erro : !cnRncAtual('man') && !cnRncAg('man') ? cnRncMsg : '';
       if (msg) { erro.innerText = msg; erro.classList.remove('hidden'); return; }
       erro.classList.add('hidden');
       movimentos.push({
@@ -10883,10 +10907,12 @@
         operacao: document.getElementById('cn-man-operacao').value,
         qtd, origem: 'manual', rnc: cnRncRef('man'), rncAguardando: cnRncAgFlag('man'), responsavel: resp, data: new Date().toISOString(), invId: null,
         [operacao === 'saida' ? 'depDestino' : 'depOrigem']: depOut, posicao: dpr.posicao, divEncontrada: dpr.divEncontrada,
+        erroEncontrado: manClass === 'encontrado', ajuste: manClass === 'ajuste' ? (operacao === 'saida' ? 'baixa' : 'entrada') : undefined, baixa: (manClass === 'ajuste' && operacao === 'saida') || undefined,
         obs: document.getElementById('cn-man-obs').value.trim()
       });
       cnSalvarMov();
       cnRncForm.man = null;
+      { const c = document.getElementById('cn-man-class'); if (c) { c.value = ''; cnManRotulo(); } }
       document.getElementById('cn-man-sku').value = '';
       document.getElementById('cn-man-qtd').value = '';
       document.getElementById('cn-man-obs').value = '';
@@ -16367,7 +16393,7 @@
       const ACOES = ['Devolver ao estoque', 'Descartar / sucata', 'Devolver ao fornecedor', 'Trocar o produto', 'Segregar e aguardar', 'Outro'];
       const numTxt = r => 'RMA-' + String(r.num || 0).padStart(4, '0');
       const situ = r => r.resposta ? 'resolvido' : r.rnc ? 'rnc' : 'enviado';
-      const SIT = { enviado: ['Aguardando RNC', 'bg-amber-100 text-amber-800'], rnc: ['RNC feita · falta a resposta', 'bg-sky-100 text-sky-800'], resolvido: ['Resolvido', 'bg-emerald-100 text-emerald-800'] };
+      const SIT = { enviado: ['Falta fazer a RNC', 'bg-amber-100 text-amber-800'], rnc: ['RNC feita · falta a resposta', 'bg-sky-100 text-sky-800'], resolvido: ['Resolvido', 'bg-emerald-100 text-emerald-800'] };
       const dias = (a, b) => { const x = (new Date(b || Date.now()) - new Date(a)) / 864e5; return isNaN(x) ? '' : x < 1 ? 'menos de 1 dia' : Math.floor(x) + ' dia(s)'; };
       const evento = (r, t, obs) => { r.eventos = r.eventos || []; r.eventos.push({ t, em: new Date().toISOString(), por: eu().nome, obs: obs || '' }); };
       const mudar = (id, fn) => { const l = ler(), r = l.find(x => x.id === id); if (!r) return null; fn(r); gravar(l); return r; };
@@ -16445,7 +16471,7 @@
         tbxDocDeChecklist({ rmaId: id, tipo: 'rnc', texto: textoRnc(r) + (marc ? '\n\n' + marc : ''), fotosTexto, fotos: [], turnos: [],
           origem: `Report RMA ${numTxt(r)} (${TIPOS[r.tipo]}) · NFD ${r.nfd}`, responsavel: r.tipo === 'operacional' ? '' : '', titulo: 'Report RMA' });
       };
-      window.rmaAguardarRnc = function (id) {
+      window.rmaAguardarRnc = function (id) { return;   /* espera retirada */
         if (!ehAdm()) return;
         const r = ler().find(x => x.id === id); if (!r || r.rnc || r.rncAguard) return;
         if (!confirm(`Colocar ${numTxt(r)} como AGUARDANDO R.N.C?\n\nA RNC fica pendente na tela de R.N.C (Treinamento), já com o texto do report.`)) return;
@@ -16498,7 +16524,7 @@
       const card = (r, aberto) => {
         const s = situ(r), [st, cl] = SIT[s], fotos = aberto ? fotosDe(r.id) : [];
         const linha = (ic, cor, txt, quando) => `<div class="flex items-start gap-2 text-xs"><i class="fa-solid ${ic} ${cor} mt-0.5 w-4"></i><div><span class="font-semibold text-slate-700">${txt}</span>${quando ? `<span class="text-slate-400"> · ${quando}</span>` : ''}</div></div>`;
-        const rncTxt = r.rnc ? linha('fa-file-circle-check', 'text-sky-600', `RNC N° ${esc(r.rnc.numero || '')} feita`, dh(r.rnc.em)) : linha('fa-file-circle-exclamation', 'text-amber-500', r.rncAguard ? 'RNC: aguardando (pendente na tela de R.N.C)' : 'RNC: ainda não feita', '');
+        const rncTxt = r.rnc ? linha('fa-file-circle-check', 'text-sky-600', `RNC N° ${esc(r.rnc.numero || '')} feita`, dh(r.rnc.em)) : linha('fa-file-circle-exclamation', 'text-amber-500', false ? 'RNC: aguardando (pendente na tela de R.N.C)' : 'RNC: ainda não feita', '');
         const resTxt = r.resposta ? linha('fa-circle-check', 'text-emerald-600', `Resolvido por ${esc(r.resposta.por)} (${dias(r.criadoEm, r.resposta.em)} depois do envio)`, dh(r.resposta.em)) : linha('fa-hourglass-half', 'text-slate-400', `Em aberto há ${dias(r.criadoEm)}`, '');
         const adm = ehAdm();
         const btn = (on, txt, c) => `<button onclick="${on}" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${c}">${txt}</button>`;
@@ -16645,7 +16671,7 @@
       });
       r.val += relLer().filter(x => !(x.status === 'recusada' || (x.status === 'validada' && !!x.rnc))).length;
     } catch (e) {}
-    try { r.rnc = ler('tbx_rnc_aguardando').filter(x => x.status === 'aguardando').length; } catch (e) {}
+    r.rnc = 0;   /* espera de RNC retirada */
     return r;
   }
   function marca(el, n, dica) {
