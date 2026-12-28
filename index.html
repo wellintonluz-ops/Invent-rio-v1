@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-115500">
+  <meta name="tbx-versao" content="20261228-120000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -10334,7 +10334,7 @@
       st.className = 'text-xs font-semibold ' + (r ? 'text-emerald-800' : ag ? 'text-indigo-800' : 'text-amber-800');
       btn.innerText = r ? 'Abrir RNC' : ag ? 'Fazer RNC agora' : 'Fazer RNC';
       btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-white shrink-0 ' + (r ? 'bg-sky-600 hover:bg-sky-700' : 'bg-amber-500 hover:bg-amber-600');
-      if (b2) { b2.classList.toggle('hidden', !!r || !ag); /* "Aguardando RNC" foi retirado: só aparece para desfazer um antigo */ b2.innerText = ag ? 'Desfazer aguardando' : 'Aguardando RNC'; b2.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 border ' + (ag ? 'border-indigo-300 text-indigo-700 bg-white hover:bg-indigo-50' : 'border-amber-400 text-amber-800 bg-white hover:bg-amber-100') + (r ? ' hidden' : ''); }
+      if (b2) { b2.classList.toggle('hidden', !!r || !ag); /* "Aguardando RNC" foi retirado: só aparece para desfazer um antigo */ b2.innerText = ag ? 'Desfazer aguardando' : 'Aguardando RNC'; b2.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 border ' + (ag ? 'border-indigo-300 text-indigo-700 bg-white hover:bg-indigo-50' : 'border-amber-400 text-amber-800 bg-white hover:bg-amber-100') + ((r || !ag) ? ' hidden' : ''); b2.style.display = (r || !ag) ? 'none' : ''; }
     }
     function cnRncDoForm(k) {
       const f = CN_RNC_FORMS[k], val = x => typeof x === 'function' ? x() : ((document.getElementById(x) || {}).value || '');
