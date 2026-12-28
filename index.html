@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-124000">
+  <meta name="tbx-versao" content="20261228-125000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -9415,7 +9415,7 @@
             acoes = `${btnRnc}${btnEntrada}<button onclick="abrirDesconsiderar('${tbodyId}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold border border-slate-300 text-slate-600 hover:bg-slate-50">Desconsiderar</button>`;
           }
           return `<tr class="hover:bg-blue-50/50">
-            <td class="py-2 px-3 font-mono font-semibold text-slate-800 cursor-pointer" onclick="cnHistorico('${escHtml(dep)}', '${skuAttr}')"><span class="hover:underline">${chk}${escHtml(l.sku)}</span>${(inv.relatos || []).filter(r => (r.chave || r.sku) === l.sku || r.sku === l.sku).map(r => `<div class="font-sans font-normal" onclick="event.stopPropagation()"><span class="text-[10px] font-bold uppercase text-indigo-700">Relato do inventário${r.posicao ? ' · ' + escHtml(r.posicao) : ''}</span>${relatoResumoHtml(r)}</div>`).join('')}</td>
+            <td class="py-2 px-3 font-mono font-semibold text-slate-800 cursor-pointer" onclick="cnHistorico('${escHtml(dep)}', '${skuAttr}')"><span class="hover:underline">${chk}${escHtml(l.sku)}</span>${(inv.relatos || []).map((r, k) => [r, k]).filter(([r]) => (r.chave || r.sku) === l.sku || r.sku === l.sku).map(([r, k]) => `<div class="font-sans font-normal" onclick="event.stopPropagation()"><span class="text-[10px] font-bold uppercase text-indigo-700">Relato do inventário${r.posicao ? ' · ' + escHtml(r.posicao) : ''}</span>${relPodeEditar() && !(inv.validacoes && inv.validacoes[l.sku]) ? `<button onclick="relEditar('', '${inv.id}', ${k})" title="Editar o relato (ADM) — fica no histórico" class="ml-2 px-1.5 py-0.5 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 text-[10px] font-bold"><i class="fa-solid fa-pen mr-1"></i>Editar</button>` : ''}${relatoResumoHtml(r)}${(() => { const e = (r.hist || []).filter(h => h.acao === 'editada').pop(); return e ? `<div class="mt-1 text-[11px] text-violet-700"><i class="fa-solid fa-pen mr-1"></i>Editado por ${escHtml(e.nome || e.login)} em ${escHtml(relDH(e.em))}: ${escHtml(e.obs)}</div>` : ''; })()}</div>`).join('')}</td>
             <td class="py-2 px-3 whitespace-nowrap"><button onclick="cnIrParaInventario('${inv.id}')" title="Abrir o inventário feito em ${escHtml(dep)}" class="text-xs font-semibold text-tbx-navy hover:underline"><i class="fa-solid fa-warehouse mr-1"></i>${escHtml(dep)}${inv.posicao ? ` · <span class="font-mono">${escHtml(inv.posicao)}</span>` : ''}</button></td>
             <td class="py-2 px-3 text-center font-bold">${l.fisico == null ? 'X' : l.fisico}</td>
             <td class="py-2 px-3 text-center font-bold">${l.sistema == null ? 'X' : l.sistema}</td>
@@ -9935,10 +9935,12 @@
     };
     // ── EDITAR RELATO (só ADM, só enquanto está em validação). Tudo que mudou vai para o histórico: "X → Y" + motivo ──
     function relPodeEditar() { try { return !!(window.usrEhAdm && usrEhAdm()); } catch (e) { return false; } }
-    function relEditar(id) {
+    // invId + k: relato feito DENTRO do inventário (inv.relatos[k]); sem invId: relato da tela "Relatar divergência"
+    function relEditar(id, invId, k) {
       if (!relPodeEditar()) { alert('Só o ADM pode editar.'); return; }
-      const r = relLer().find(x => x.id === id); if (!r) return;
-      if (r.status !== 'pendente') { alert('Este relato já foi decidido. Use "Desfazer" para ele voltar para a validação e depois edite.'); return; }
+      const inv = invId ? inventarios.find(x => x.id === invId) : null;
+      const r = inv ? (inv.relatos || [])[k] : relLer().find(x => x.id === id); if (!r) return;
+      if (inv ? !!(inv.validacoes && inv.validacoes[r.chave || r.sku]) : r.status !== 'pendente') { alert('Este relato já foi decidido. Use "Desfazer" para ele voltar para a validação e depois edite.'); return; }
       const deps = relDeps(), modo = r.modo || (r.invat ? r.invat.acao : 'naomexi'), saldo = (r.invat && r.invat.saldo) || r.tipo || 'fisico';
       const opDep = (sel) => `<option value="">—</option>` + deps.map(d => `<option value="${escHtml(d.codigo)}" ${sel && sel.codigo === d.codigo ? 'selected' : ''}>${escHtml(d.nome)} (${escHtml(d.codigo)})</option>`).join('') + (sel && sel.codigo && !deps.some(d => d.codigo === sel.codigo) ? `<option value="${escHtml(sel.codigo)}" selected>${escHtml(relDep(sel))}</option>` : '');
       const cls = 'w-full border border-slate-300 rounded-lg p-2 text-sm';
@@ -9957,23 +9959,25 @@
         </div>
         <p id="re-erro" class="hidden text-xs text-rose-600 mt-2"></p>
         <div class="flex justify-end gap-2 mt-4"><button onclick="document.getElementById('rel-edit-modal').remove()" class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-600 border border-slate-200">Cancelar</button>
-        <button onclick="relEditarSalvar('${r.id}')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-violet-600 text-white hover:bg-violet-700">Salvar edição</button></div></div>`;
+        <button onclick="relEditarSalvar('${r.id || ''}', '${invId || ''}', ${inv ? k : -1})" class="px-4 py-2 rounded-lg text-sm font-semibold bg-violet-600 text-white hover:bg-violet-700">Salvar edição</button></div></div>`;
       document.body.appendChild(m);
     }
-    function relEditarSalvar(id) {
+    function relEditarSalvar(id, invId, k) {
       const v = x => (document.getElementById(x) || {}).value || '', erro = document.getElementById('re-erro');
       const sku = v('re-sku').trim().toUpperCase(), qtd = parseInt(v('re-qtd'), 10), modo = v('re-modo'), saldo = v('re-saldo'), motivo = v('re-motivo').trim();
       const dep = c => { if (!c) return null; const d = relDeps().find(x => x.codigo === c); return d ? { nome: d.nome, codigo: d.codigo } : null; };
       const msg = !sku ? 'Informe o SKU.' : !(qtd > 0) ? 'Informe a quantidade.' : motivo.length < 5 ? 'Escreva o motivo da edição.' : '';
       if (msg) { erro.innerText = msg; erro.classList.remove('hidden'); return; }
       let mud = [];
-      relMudar(id, r => {
-        const antes = { sku: r.sku, qtd: r.qtd, mov: relInvatTxt(r.invat, r) || rwModoTxt(r.modo || 'naomexi'), saldo: relSaldo(r), ori: relDep(r.origem), des: relDep(r.destino) };
+      const mudar = invId ? (fn => { const inv = inventarios.find(x => x.id === invId), r = inv && (inv.relatos || [])[k]; if (!r) return; fn(r); localStorage.setItem('tbx_inventarios', JSON.stringify(inventarios)); cnRenderValidacao(); }) : (fn => relMudar(id, fn));
+      mudar(r => {
+        const antes = { sku: r.sku, qtd: r.qtd, mov: rwModoTxt(r.modo || (r.invat ? r.invat.acao : 'naomexi')), saldo: relSaldo(r), ori: relDep(r.origem), des: relDep(r.destino) };
         const nOri = v('re-ori') === ((r.origem || {}).codigo || '') ? r.origem : dep(v('re-ori')), nDes = v('re-des') === ((r.destino || {}).codigo || '') ? r.destino : dep(v('re-des'));
         r.sku = sku; r.qtd = qtd; r.modo = modo; r.tipo = saldo; r.invat = modo === 'naomexi' ? null : { acao: modo, saldo }; r.origem = nOri; r.destino = nDes;
-        const depois = { sku: r.sku, qtd: r.qtd, mov: relInvatTxt(r.invat, r) || rwModoTxt(modo), saldo: relSaldo(r), ori: relDep(r.origem), des: relDep(r.destino) };
+        const depois = { sku: r.sku, qtd: r.qtd, mov: rwModoTxt(modo), saldo: relSaldo(r), ori: relDep(r.origem), des: relDep(r.destino) };
         const nomes = { sku: 'SKU', qtd: 'Quantidade', mov: 'Marcador', saldo: 'Saldo', ori: 'Origem', des: 'Destino' };
         mud = Object.keys(nomes).filter(k => String(antes[k]) !== String(depois[k])).map(k => `${nomes[k]}: ${antes[k] || '—'} → ${depois[k] || '—'}`);
+        if (invId && sku !== antes.sku) r.chave = sku;
         if (mud.length) relEvento(r, 'editada', mud.join(' · ') + ' — Motivo: ' + motivo);
       });
       document.getElementById('rel-edit-modal').remove();
