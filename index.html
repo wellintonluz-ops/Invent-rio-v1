@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-104500">
+  <meta name="tbx-versao" content="20261228-110500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -9385,7 +9385,7 @@
           } else {
             situacao = '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pendente</span>';
             const rnc = cnRncDe(inv, l.sku), ag = !rnc && cnRncAgVal(inv, l.sku);
-            if (dif !== 0 && !rnc && !ag) chk = `<input type="checkbox" ${(cnValSel[inv.id] || []).includes(l.sku) ? 'checked' : ''} onclick="event.stopPropagation(); cnValMarcar('${inv.id}', '${skuAttr}', this.checked)" title="Marcar para uma RNC com mais de um produto" class="mr-2 align-middle">`;
+            if (dif !== 0 && !rnc && !ag) chk = `<input type="checkbox" ${(cnValSel[inv.id] || []).includes(l.sku) ? 'checked' : ''} onclick="event.stopPropagation(); cnValMarcar('${inv.id}', '${skuAttr}', this.checked)" title="Marcar para uma RNC com mais de um produto" class="mr-2 align-middle w-5 h-5 cursor-pointer accent-amber-500">`;
             const btnRnc = dif === 0 ? '' : rnc
               ? `<button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" title="Abrir / editar a RNC" class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-100 text-sky-800 hover:bg-sky-200 mr-1"><i class="fa-solid fa-file-circle-check mr-1"></i>RNC ${escHtml(rnc.numero)}</button>`
               : ag ? `<span title="A RNC está pendente na tela de R.N.C" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-800 mr-1 whitespace-nowrap"><i class="fa-regular fa-clock mr-1"></i>Aguardando RNC</span><button onclick="cnFazerRnc('${inv.id}', '${skuAttr}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 mr-1"><i class="fa-solid fa-file-pen mr-1"></i>Fazer RNC</button>`
@@ -10008,6 +10008,7 @@
     }
     function cnValMarcadas(inv) { const ok = new Set(cnValPendentesSemRnc(inv)); return (cnValSel[inv.id] || []).filter(s => ok.has(s)); }
     function cnValMarcar(invId, sku, on) { const s = new Set(cnValSel[invId] || []); if (on) s.add(sku); else s.delete(sku); cnValSel[invId] = [...s]; cnRenderValidacao(); }
+    function cnValSelTudo(invId, on) { const inv = inventarios.find(i => i.id === invId); if (!inv) return; cnValSel[invId] = on ? cnValPendentesSemRnc(inv) : []; cnRenderValidacao(); }
     function cnValSelTodas(invId) { const inv = inventarios.find(i => i.id === invId); if (!inv) return; cnValSel[invId] = cnValPendentesSemRnc(inv); cnRenderValidacao(); }
     function cnRncListaTreino() {
       try { const st = JSON.parse(localStorage.getItem('INV_CHAPA_DB_V3_CLEAN') || 'null'); return (st && Array.isArray(st.rncs) ? st.rncs : []).slice().sort((a, b) => (parseInt(String(b.numero).replace(/\D/g, ''), 10) || 0) - (parseInt(String(a.numero).replace(/\D/g, ''), 10) || 0)).slice(0, 60); } catch (e) { return []; }
@@ -10017,8 +10018,8 @@
       const livres = cnValPendentesSemRnc(inv); if (!livres.length) return '';
       const n = cnValMarcadas(inv).length, rncs = cnRncListaTreino();
       return `<div class="px-5 py-2 border-b border-amber-100 flex flex-wrap items-center gap-2 text-xs">
-        <span class="text-slate-500">Mais de um produto na mesma RNC? Marque as linhas:</span>
-        <button onclick="cnValSelTodas('${inv.id}')" class="underline text-slate-600 hover:text-slate-900">marcar todas sem RNC (${livres.length})</button>
+        <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 border-amber-300 bg-white cursor-pointer font-bold text-amber-900 hover:bg-amber-50"><input type="checkbox" class="w-5 h-5 cursor-pointer accent-amber-500" ${n && n === livres.length ? 'checked' : ''} onchange="cnValSelTudo('${inv.id}', this.checked)">Selecionar tudo desta origem (${livres.length} sem RNC)</label>
+        <span class="text-slate-500">ou marque as linhas uma a uma.</span>
         <button onclick="cnFazerRncVarios('${inv.id}')" class="px-3 py-1 rounded-lg font-semibold text-white ${n ? 'bg-amber-500 hover:bg-amber-600' : 'bg-slate-300 cursor-not-allowed'}" ${n ? '' : 'disabled'}><i class="fa-solid fa-file-pen mr-1"></i>Fazer 1 RNC para os marcados (${n})</button>
         
         ${rncs.length ? `<span class="text-slate-400 mx-1">ou</span><select id="cn-val-rncsel-${inv.id}" class="border border-slate-300 rounded-lg px-2 py-1 text-xs max-w-xs"><option value="">Escolher uma RNC já feita...</option>${rncs.map(r => `<option value="${escHtml(r.id)}">${escHtml(r.numero)}${r.sku ? ' - ' + escHtml(String(r.sku).slice(0, 40)) : ''}</option>`).join('')}</select>
