@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261228-163500">
+  <meta name="tbx-versao" content="20261228-164000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -7318,7 +7318,7 @@
               <span class="text-emerald-700"><b>${nE}</b> existe(m) · ${kg(pesoE)}</span><span class="text-rose-700"><b>${nN}</b> não encontrado(s)</span><span class="${falta ? 'text-amber-700 font-bold' : 'text-slate-500'}">${falta} sem resposta</span><span class="flex-1"></span>
               <input type="text" value="${esc(palFiltro)}" oninput="ichpPalFiltro(this.value)" placeholder="Achar palete (nº)" class="border border-slate-300 rounded-lg p-1.5 text-sm w-40 uppercase font-mono">
 </div>
-            <div class="overflow-x-auto max-h-[60vh]"><table class="w-full text-sm"><thead class="sticky top-0 bg-white"><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500"><th class="p-2.5">Nº palete</th><th class="p-2.5 text-right">Qtd.</th><th class="p-2.5 text-right">Peso líquido</th><th class="p-2.5 text-center">Existe?</th></tr></thead>
+            <div id="ichp-pal-lista" class="overflow-x-auto max-h-[60vh]"><table class="w-full text-sm"><thead class="sticky top-0 bg-white"><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500"><th class="p-2.5">Nº palete</th><th class="p-2.5 text-right">Qtd.</th><th class="p-2.5 text-right">Peso líquido</th><th class="p-2.5 text-center">Existe?</th></tr></thead>
             <tbody class="divide-y divide-slate-100">${vis.length ? vis.map(x => { const r = resp.get(x.id), st = r ? r.status : '';
               const bt = (v, txt, cor) => `<button onclick="ichpPalResp('${x.id}', '${v}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border-2 ${st === v ? `bg-${cor}-600 border-${cor}-600 text-white` : `border-${cor}-300 text-${cor}-700 bg-white hover:bg-${cor}-50`}">${txt}</button>`;
               return `<tr class="${st === 'existe' ? 'bg-emerald-50/50' : st === 'nao' ? 'bg-rose-50/60' : ''}"><td class="p-2.5 font-mono font-bold">${esc(x.numero)}</td><td class="p-2.5 text-right">${qtdTxt(num(x.qtd))}</td><td class="p-2.5 text-right font-bold">${kg(num(x.pesoLiq))}</td>
@@ -7341,8 +7341,11 @@
         ls = ls.filter(l => !(l.tipo === 'palcad' && l.palId === palId));
         if (st) ls.push({ id: novoId('il'), tipo: 'palcad', palId, numero: x.numero, sku: x.sku, qtdPcs: num(x.qtd), pesoLiq: num(x.pesoLiq), pesoBruto: num(x.pesoBruto), peso: st === 'existe' ? num(x.pesoLiq) : 0, status: st, em: new Date().toISOString(), por: quem() });
         gravar(KL(a.id), ls);
-        log(st === 'existe' ? 'Palete existe' : st === 'nao' ? 'Palete NÃO encontrado' : 'Limpou resposta do palete', `${x.numero} · ${qtdTxt(num(x.qtd))} peças · líquido ${kg(num(x.pesoLiq))}${ant ? ' (antes: ' + (ant.status === 'existe' ? 'existe' : 'não existe') + ')' : ''}`);
+        /* redesenha sem a tela pular: guarda e devolve a rolagem da página e da lista de paletes */
+        const wy = window.scrollY, lb = $('ichp-pal-lista'), ly = lb ? lb.scrollTop : 0, main = document.querySelector('main'), my = main ? main.scrollTop : 0;
         render();
+        const lb2 = $('ichp-pal-lista'); if (lb2) lb2.scrollTop = ly; if (main) main.scrollTop = my; window.scrollTo(0, wy);
+        log(st === 'existe' ? 'Palete existe' : st === 'nao' ? 'Palete NÃO encontrado' : 'Limpou resposta do palete', `${x.numero} · ${qtdTxt(num(x.qtd))} peças · líquido ${kg(num(x.pesoLiq))}${ant ? ' (antes: ' + (ant.status === 'existe' ? 'existe' : 'não existe') + ')' : ''}`);
       };
       window.ichpChapaRegistrar = function () {
         const a = aberto(); if (!a) return;
@@ -7691,7 +7694,9 @@
       function render() {
         const sec = $('sec-inv-chp'); if (!sec) return;
         const h = T.tela === 'pal' ? htmlPal() : T.tela === 'cad' ? htmlCad() : T.tela === 'contagem' ? htmlContagem() : T.tela === 'final' ? htmlFinal() : T.tela === 'sis' ? htmlSis() : T.tela === 'feitos' ? htmlFeitos() : T.tela === 'ver' ? htmlVer() : htmlMenu();
+        const lbA = $('ichp-pal-lista'), lyA = lbA ? lbA.scrollTop : null, wyA = window.scrollY;   /* não deixa a lista de paletes voltar ao topo */
         sec.innerHTML = `<div class="space-y-4 w-full max-w-[1600px]">${h}</div>`;
+        if (lyA != null) { const lbB = $('ichp-pal-lista'); if (lbB) { lbB.scrollTop = lyA; window.scrollTo(0, wyA); } }
         if (T.tela === 'contagem') { desenharEntrada(); }
         if (T.tela === 'sis') { desenharSis(); }
         try { if (typeof invAplicarTrava === 'function') invAplicarTrava(); } catch (e) {}
