@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261229-103000">
+  <meta name="tbx-versao" content="20261230-110500">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -2080,7 +2080,8 @@
                 <div class="space-y-3">
                   <div><label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Entregue / Devolvido por *</label><select id="am-f-devolvido" class="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"></select></div>
                   <div><label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Recebido por (ADM.AT) *</label><select id="am-f-recebido" class="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"></select></div>
-                  <div><label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">O item foi *</label><select id="am-f-destino" onchange="amAoMudarDestino()" class="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"><option value="">Selecione...</option><option value="estoque">Devolvido ao estoque</option><option value="venda">Saiu com venda</option></select></div>
+                  <div><label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">O item foi *</label><select id="am-f-destino" onchange="amAoMudarDestino()" class="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"><option value="">Selecione...</option><option value="estoque">Devolvido ao estoque</option><option value="venda">Saiu com venda</option><option value="baixa">Foi dado baixa</option></select></div>
+                  <div id="am-f-baixa-box" class="hidden"><label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Motivo da baixa *</label><textarea id="am-f-baixa" rows="3" placeholder="Descreva por que foi dado baixa no item" class="w-full border border-slate-300 rounded-lg p-2.5 text-sm"></textarea></div>
                   <div id="am-f-nf-box" class="hidden"><label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Nota fiscal da venda *</label><input id="am-f-nf" type="text" placeholder="Número da NF da venda" autocomplete="off" data-sem-corretor class="w-full border border-slate-300 rounded-lg p-2.5 text-sm"></div>
                 </div>
               </div>
@@ -14144,7 +14145,7 @@
           const base = `Ficha ${f.id}${f.finalidade ? ' — ' + f.finalidade : ''}. Solicitante: ${f.solicitante || '—'}${f.setorSolicitante ? ' (' + f.setorSolicitante + ')' : ''}. ${f.permanece || ''}${f.localizacaoProduto ? ' (' + f.localizacaoProduto + ')' : ''}`;
           if (f.status === 'entregue') {
             ev.push({ quando: f.dataEntrada || f.criadoEm, sku: it.sku, tipo: 'Entrada', qtd: Number(it.qtd) || 0, quem: `Devolvido por ${f.devolvidoPor || '—'} · Recebido por ${f.recebidoPor || '—'}`, det: `${base}. Devolvido em ${dh(f.dataHoraDevolvido)}; recebido em ${dh(f.dataHoraRecebido)}.` });
-            ev.push({ quando: f.dataFinalizacao || f.atualizadoEm || f.criadoEm, sku: it.sku, tipo: 'Saída', qtd: Number(it.qtd) || 0, quem: `Aprovado por ${f.aprovadoPor || '—'} · Retirado por ${f.retiradoPor || '—'}`, det: `Ficha ${f.id} entregue (finalizada): saída automática do depósito. Aprovado em ${dh(f.dataHoraAprovado)}; retirado em ${dh(f.dataHoraRetirada)}. Devolvido por ${f.devolvidoPor || '—'}; recebido por ${f.recebidoPor || '—'}.${f.destinoFinal === 'venda' ? ` Destino: SAIU COM VENDA (NF ${f.nfVenda}).` : f.destinoFinal === 'estoque' ? ' Destino: devolvido ao estoque.' : ''}` });
+            ev.push({ quando: f.dataFinalizacao || f.atualizadoEm || f.criadoEm, sku: it.sku, tipo: 'Saída', qtd: Number(it.qtd) || 0, quem: `Aprovado por ${f.aprovadoPor || '—'} · Retirado por ${f.retiradoPor || '—'}`, det: `Ficha ${f.id} entregue (finalizada): saída automática do depósito. Aprovado em ${dh(f.dataHoraAprovado)}; retirado em ${dh(f.dataHoraRetirada)}. Devolvido por ${f.devolvidoPor || '—'}; recebido por ${f.recebidoPor || '—'}.${f.destinoFinal === 'venda' ? ` Destino: SAIU COM VENDA (NF ${f.nfVenda}).` : f.destinoFinal === 'baixa' ? ` Destino: FOI DADO BAIXA (motivo: ${f.motivoBaixa || '—'}).` : f.destinoFinal === 'estoque' ? ' Destino: devolvido ao estoque.' : ''}` });
           } else ev.push({ quando: f.dataEntrada || f.criadoEm, sku: it.sku, tipo: 'Entrada', qtd: Number(it.qtd) || 0, quem: f.solicitante || '', det: `${base}. Ficha pendente (ainda não finalizada).` });
         }));
       }
@@ -14363,7 +14364,7 @@
       if (typeof f.qtd !== 'number') f.qtd = amQtdNum(f.quantidade);
       if (f.final) { f.devolvidoPor = f.final.devolvidoPor; f.recebidoPor = f.final.recebidoPor; f.dataFinalizacao = f.final.data; delete f.final; }
       ['devolvidoPor', 'recebidoPor', 'assinadoRetirado', 'assinadoAprovado', 'assinadoDevolvido', 'assinadoRecebido', 'dataFinalizacao',
-        'dataHoraRetirada', 'dataHoraAprovado', 'dataHoraDevolvido', 'dataHoraRecebido', 'observacaoInterna', 'destinoFinal', 'nfVenda'].forEach(k => { if (f[k] === undefined) f[k] = ''; });
+        'dataHoraRetirada', 'dataHoraAprovado', 'dataHoraDevolvido', 'dataHoraRecebido', 'observacaoInterna', 'destinoFinal', 'nfVenda', 'motivoBaixa'].forEach(k => { if (f[k] === undefined) f[k] = ''; });
       return f;
     }
 
@@ -14520,7 +14521,7 @@
             <p>Data de Entrada: <strong class="border-b border-black px-2 text-base" style="font-family: Georgia, serif;">${f.dataEntrada ? f.dataEntrada.split('-').reverse().join(' / ') : '____ / ____ / ______'}</strong></p>
             <div class="flex flex-col sm:flex-row gap-2 sm:gap-12 pt-1"><span class="font-semibold text-xs">Produto permanecerá:</span>
               <div class="flex flex-wrap gap-x-6 gap-y-2 text-xs">${caixa('Dentro do depósito', f.permanece)}${caixa('Retirado da empresa', f.permanece)}${caixa('Sob responsabilidade do Solicitante', f.permanece)}</div></div>
-            ${entregue && f.destinoFinal ? `<p class="text-xs">Destino do item: <strong>${f.destinoFinal === 'venda' ? 'Saiu com venda' : 'Devolvido ao estoque'}</strong>${f.destinoFinal === 'venda' ? ` — NF da venda: <span class="border-b border-black px-2 inline-block" style="font-family: Georgia, serif;">${escHtml(f.nfVenda)}</span>` : ''}</p>` : ''}
+            ${entregue && f.destinoFinal ? `<p class="text-xs">Destino do item: <strong>${f.destinoFinal === 'venda' ? 'Saiu com venda' : f.destinoFinal === 'baixa' ? 'Foi dado baixa' : 'Devolvido ao estoque'}</strong>${f.destinoFinal === 'baixa' ? ` — Motivo: ${escHtml(f.motivoBaixa || '')}` : ''}${f.destinoFinal === 'venda' ? ` — NF da venda: <span class="border-b border-black px-2 inline-block" style="font-family: Georgia, serif;">${escHtml(f.nfVenda)}</span>` : ''}</p>` : ''}
             ${f.permanece === AM_DENTRO ? `<p class="text-xs">Onde está localizado: <span class="border-b border-black px-2 inline-block" style="min-width:300px;font-family: Georgia, serif;">${escHtml(f.localizacaoProduto)}</span></p>` : ''}
           </div></div>
           <div class="pt-2">${sub('4. RESPONSÁVEIS / FLUXO DE ASSINATURAS')}<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
@@ -14766,7 +14767,7 @@
         aplica(); setTimeout(aplica, 0);
       });
       ['am-f-devolvido', 'am-f-recebido'].forEach(id => { const sel = document.getElementById(id); sel.disabled = false; setTimeout(() => { if (sel._cbInput) { sel._cbInput.disabled = false; sel._cbInput.classList.remove('bg-slate-100', 'cursor-not-allowed'); } }, 0); });
-      document.getElementById('am-f-destino').value = ''; document.getElementById('am-f-nf').value = ''; amAoMudarDestino();
+      document.getElementById('am-f-destino').value = ''; document.getElementById('am-f-nf').value = ''; document.getElementById('am-f-baixa').value = ''; amAoMudarDestino();
       sgMostrarErro('am-f-erro', '');
       document.getElementById('modal-am-final').classList.remove('hidden');
     }
@@ -14776,6 +14777,9 @@
       const venda = document.getElementById('am-f-destino').value === 'venda';
       document.getElementById('am-f-nf-box').classList.toggle('hidden', !venda);
       if (!venda) document.getElementById('am-f-nf').value = '';
+      const baixa = document.getElementById('am-f-destino').value === 'baixa';
+      document.getElementById('am-f-baixa-box').classList.toggle('hidden', !baixa);
+      if (!baixa) document.getElementById('am-f-baixa').value = '';
     }
 
     function amConfirmarFinal() {
@@ -14783,11 +14787,12 @@
       const v = i => document.getElementById(i).value;
       const msg = !f ? 'Ficha não encontrada.' : !v('am-f-retirado') ? 'Selecione quem retirou.' : !v('am-f-aprovado') ? 'Selecione o aprovador.'
         : !v('am-f-devolvido') ? 'Selecione quem devolveu.' : !v('am-f-recebido') ? 'Selecione quem recebeu.'
-        : !v('am-f-destino') ? 'Informe se o item foi devolvido ao estoque ou saiu com venda.' : (v('am-f-destino') === 'venda' && !v('am-f-nf')) ? 'Informe a nota fiscal da venda.' : '';
+        : !v('am-f-destino') ? 'Informe se o item foi devolvido ao estoque, saiu com venda ou foi dado baixa.' : (v('am-f-destino') === 'venda' && !v('am-f-nf')) ? 'Informe a nota fiscal da venda.'
+        : (v('am-f-destino') === 'baixa' && v('am-f-baixa').trim().length < 5) ? 'Descreva o motivo da baixa.' : '';
       if (sgMostrarErro('am-f-erro', msg)) return;
       const agora = new Date().toISOString();
       Object.assign(f, {
-        status: 'entregue', destinoFinal: v('am-f-destino'), nfVenda: v('am-f-destino') === 'venda' ? v('am-f-nf') : '', retiradoPor: amTitulo(v('am-f-retirado')), aprovadoPor: amTitulo(v('am-f-aprovado')),
+        status: 'entregue', destinoFinal: v('am-f-destino'), nfVenda: v('am-f-destino') === 'venda' ? v('am-f-nf') : '', motivoBaixa: v('am-f-destino') === 'baixa' ? v('am-f-baixa').trim() : '', retiradoPor: amTitulo(v('am-f-retirado')), aprovadoPor: amTitulo(v('am-f-aprovado')),
         devolvidoPor: amTitulo(v('am-f-devolvido')), recebidoPor: amTitulo(v('am-f-recebido')),
         assinadoRetirado: amTitulo(v('am-f-retirado')), assinadoAprovado: amTitulo(v('am-f-aprovado')),
         assinadoDevolvido: amTitulo(v('am-f-devolvido')), assinadoRecebido: amTitulo(v('am-f-recebido')),
