@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="tbx-versao" content="20261230-110500">
+  <meta name="tbx-versao" content="20270101-110000">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Grupo TBX - Plataforma de Inventário</title>
   <script>
@@ -7480,14 +7480,16 @@
       const sisLinhas = (id, base) => arr(KS(id)).filter(l => !base || l.base === base).sort((a, b) => (a.em || '').localeCompare(b.em || ''));
       function calcInv(inv, tot) {
         const sl = sisLinhas(inv.id), lp = sl.filter(l => l.base === 'prod'), lm = sl.filter(l => l.base === 'mp');
-        let prod = lp.length ? total(lp) : num(inv.pesoProd); const mp = lm.length ? total(lm) : num(inv.pesoSistema);
+        /* desde 01/01/2027 o sistema é lançado em KG (um campo para PROD.CHP e outro para MP.CHP); itens por SKU antigos só valem se o kg não foi digitado */
+        const temKg = v => v != null && v !== '' && isFinite(num(v));
+        let prod = temKg(inv.pesoProd) ? num(inv.pesoProd) : (lp.length ? total(lp) : NaN); const mp = temKg(inv.pesoSistema) ? num(inv.pesoSistema) : (lm.length ? total(lm) : NaN);
         const ok = isFinite(mp), prodVazio = !isFinite(prod); if (prodVazio) prod = 0;
         const liq = r3(tot - prod), dif = ok ? r3(liq - mp) : NaN;
-        return { fis: tot, prod, mp, ok, liq, dif, prodVazio, nProd: lp.length, nMp: lm.length };
+        return { fis: tot, prod, mp, ok, liq, dif, prodVazio, nProd: lp.length || (temKg(inv.pesoProd) ? 1 : 0), nMp: lm.length || (temKg(inv.pesoSistema) ? 1 : 0), sis: r3(prod + (ok ? mp : 0)) };
       }
       function htmlResultado(c) {
-        if (!c.ok) return '<div class="text-sm text-slate-500">Lance os itens do sistema MP.CHP (e do PROD.CHP) para ver a baixa.</div>';
-        const conta = `<div class="text-xs text-slate-600 space-y-0.5 mb-2"><div>Físico − PROD.CHP: ${kg(c.fis)} − ${kg(c.prod)} = <b>${kg(c.liq)}</b></div><div>${kg(c.liq)} − MP.CHP ${kg(c.mp)} = <b>${kg(c.dif)}</b></div></div>`;
+        if (!c.ok) return '<div class="text-sm text-slate-500">Digite o peso (kg) do sistema PROD.CHP e do MP.CHP para ver a diferença.</div>';
+        const conta = `<div class="text-xs text-slate-600 space-y-0.5 mb-2"><div>Sistema = PROD.CHP + MP.CHP: ${kg(c.prod)} + ${kg(c.mp)} = <b>${kg(c.sis)}</b></div><div>Físico − sistema: ${kg(c.fis)} − ${kg(c.sis)} = <b>${kg(c.dif)}</b></div></div>`;
         return conta + (Math.abs(c.dif) < 0.0005 ? '<div class="text-2xl font-black text-emerald-700"><i class="fa-solid fa-circle-check mr-1"></i>Bate com o MP.CHP</div>'
           : c.dif < 0 ? `<div class="text-xs font-bold text-rose-700 uppercase">Baixa no MP.CHP</div><div class="text-3xl font-black text-rose-700">${kg(-c.dif)}</div>`
           : `<div class="text-xs font-bold text-sky-700 uppercase">Adicionar no MP.CHP</div><div class="text-3xl font-black text-sky-700">${kg(c.dif)}</div>`);
@@ -7512,16 +7514,16 @@
         const g = agrupar(ls), pal = ls.filter(l => l.tipo === 'palete'), totSku = r3(g.reduce((s, x) => s + x.peso, 0)), totPalAntigo = total(pal);
         const pc = ls.filter(l => l.tipo === 'palcad'), pcE = pc.filter(l => l.status === 'existe'), pcN = pc.filter(l => l.status === 'nao'), totPalCad = total(pcE);
         const chs = ls.filter(l => l.tipo === 'chapa'), qCh = chs.reduce((s, l) => s + (num(l.qtd) || 0), 0), totCh = total(chs), totPal = r3(totPalAntigo + totPalCad);
-        const campo = (base, v, n, vazio) => `<div class="bg-white rounded-xl border-2 border-slate-300 p-5"><div class="text-xs font-bold uppercase text-slate-500">${BASES[base]}</div>
-              <div class="text-4xl font-black mt-1 text-slate-800">${vazio ? '—' : kg(v)}</div><div class="text-xs text-slate-500 mt-1">${n} item(s) lançado(s)</div>
-              ${edita ? `<button id="ichp-btn-${base}" onclick="ichpIr('sis', '${base}')" class="mt-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700"><i class="fa-solid fa-list-ol mr-1"></i>Lançar itens (SKU + qtd)</button>` : ''}</div>`;
+        const campo = (base, v, n, vazio) => `<div class="bg-white rounded-xl border-2 border-slate-300 p-5"><div class="text-xs font-bold uppercase text-slate-500">${BASES[base]} (kg)</div>
+              ${edita ? `<input id="ichp-kg-${base}" type="text" inputmode="decimal" autocomplete="off" data-calc value="${vazio ? '' : String(r3(v)).replace('.', ',')}" oninput="${base === 'prod' ? 'ichpProd' : 'ichpSistema'}(this.value)" placeholder="Peso em kg" class="mt-2 w-full border-2 border-indigo-300 rounded-lg p-2.5 text-2xl font-black text-slate-800">`
+                : `<div class="text-4xl font-black mt-1 text-slate-800">${vazio ? '—' : kg(v)}</div>`}</div>`;
         return `<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             <div class="bg-tbx-navy text-white rounded-xl p-5"><div class="text-xs font-bold uppercase opacity-80">Físico (contado)</div><div class="text-4xl font-black mt-1">${kg(tot)}</div><div class="text-xs opacity-80 mt-1">SKUs ${kg(totSku)} · paletes ${kg(totPal)} · chapas unitárias ${kg(totCh)}</div></div>
             ${campo('prod', c.prod, c.nProd, c.prodVazio)}
             ${campo('mp', c.mp, c.nMp, !c.ok)}
             <div id="ichp-dif" class="bg-white rounded-xl border-2 ${corResultado(c)} p-5">${htmlResultado(c)}</div>
           </div>
-          ${htmlComparar(ls, sisLinhas(inv.id))}
+          ${(inv.pesoProd != null && inv.pesoProd !== '') || (inv.pesoSistema != null && inv.pesoSistema !== '') ? '' : htmlComparar(ls, sisLinhas(inv.id))}
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-700 text-sm">Total por SKU (${g.length})</div>
             <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500"><th class="p-2.5">SKU</th><th class="p-2.5 text-right">Qtd total</th><th class="p-2.5 text-right">Peso unit.</th><th class="p-2.5 text-right">Peso total</th><th class="p-2.5 text-right">Registros</th></tr></thead>
@@ -7632,8 +7634,8 @@
         const ls = linhas(a.id), tmp = document.createElement('div'); tmp.innerHTML = htmlResumo(x, ls, true);
         const novo = tmp.querySelector('#ichp-dif'), atual = $('ichp-dif'); if (novo && atual) atual.replaceWith(novo);
       }
-      window.ichpSistema = v => ichpCampo('pesoSistema', 'sistema MP.CHP', v);
-      window.ichpProd = v => ichpCampo('pesoProd', 'sistema PROD.CHP', v);
+      window.ichpSistema = v => ichpCampo('pesoSistema', 'sistema MP.CHP (kg)', String(v).trim() === '' ? NaN : v);
+      window.ichpProd = v => ichpCampo('pesoProd', 'sistema PROD.CHP (kg)', String(v).trim() === '' ? NaN : v);
       window.ichpFinalizar = function () {
         const a = aberto(); if (!a) return;
         const ls = linhas(a.id), tot = total(ls), c = calcInv(a, tot);
@@ -7641,9 +7643,9 @@
         { const resp = new Set(ls.filter(l => l.tipo === 'palcad').map(l => l.palId)), falta = pals().filter(x => !resp.has(x.id));
           if (falta.length) { alert(`Falta dizer se existe ou não em ${falta.length} palete(s) do cadastro:\n\n${falta.slice(0, 30).map(x => x.numero).join(', ')}${falta.length > 30 ? ' ...' : ''}\n\nResponda todos na contagem antes de finalizar.`); ichpIr('contagem'); return; } }
         const naoEnc = ls.filter(l => l.tipo === 'palcad' && l.status === 'nao');
-        if (!c.ok && !confirm('O sistema MP.CHP não foi lançado. Finalizar assim mesmo?')) return;
-        if (c.ok && !c.nProd && !confirm('Nenhum item lançado no sistema PROD.CHP (vai contar como 0 kg). Finalizar assim mesmo?')) return;
-        const res = !c.ok ? '' : Math.abs(c.dif) < 0.0005 ? 'Bate com o MP.CHP' : c.dif < 0 ? `BAIXA no MP.CHP: ${kg(-c.dif)}` : `ADICIONAR no MP.CHP: ${kg(c.dif)}`;
+        if (!c.ok && !confirm('O peso (kg) do sistema MP.CHP não foi digitado. Finalizar assim mesmo?')) return;
+        if (c.ok && c.prodVazio && !confirm('O peso (kg) do sistema PROD.CHP não foi digitado (vai contar como 0 kg). Finalizar assim mesmo?')) return;
+        const res = !c.ok ? '' : Math.abs(c.dif) < 0.0005 ? 'Bate com o sistema (PROD + MP)' : c.dif < 0 ? `BAIXA no MP.CHP: ${kg(-c.dif)}` : `ADICIONAR no MP.CHP: ${kg(c.dif)}`;
         if (!confirm(`Finalizar o inventário PCH08 - Produção?\n\n${naoEnc.length ? `${naoEnc.length} palete(s) NÃO encontrado(s) vão sair do cadastro com baixa registrada: ${naoEnc.map(l => l.numero).join(', ')}\n\n` : ''}Físico (contado): ${kg(tot)}${c.ok ? `\nSistema PROD.CHP: ${kg(c.prod)}\nFísico − PROD.CHP: ${kg(c.liq)}\nSistema MP.CHP: ${kg(c.mp)}\n\n${res}` : ''}\n\nDepois de finalizado não dá para mudar a contagem.`)) return;
         const l = invs(), x = l.find(i => i.id === a.id);
         Object.assign(x, { status: 'finalizado', fimEm: new Date().toISOString(), fimPor: quem(), pesoContado: tot, registros: ls.length, pesoProd: c.prod, pesoSistema: c.ok ? c.mp : null });
